@@ -84,7 +84,7 @@ struct SettingsView: View {
                     Text("Volume normalization learns each track's loudness the first time you play it, then evens it out from the next play on.")
                 }
 
-                Section("Library") {
+                Section {
                     HStack {
                         Label("Songs", systemImage: "music.note")
                         Spacer()
@@ -111,6 +111,8 @@ struct SettingsView: View {
                         }
                     }
                     .disabled(library.isFetchingArtwork || sync.isRefreshingArtwork)
+                } header: {
+                    Text("Library")
                 } footer: {
                     Text("Rescan re-reads the music files on your phone. Fetch Missing Artwork fills in any blank cover — for songs on your phone and for songs that stream from the server.")
                 }
