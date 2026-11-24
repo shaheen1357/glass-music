@@ -93,13 +93,14 @@ struct SettingsView: View {
                     Button { showImport = true } label: {
                         Label("Import Songs", systemImage: "square.and.arrow.down")
                     }
-                    Button { Task { await library.scan(force: true) } } label: {
+                    Button { Task { await library.scan(force: true); await sync.syncNow() } } label: {
                         HStack {
-                            Label(library.isScanning ? "Rescanning…" : "Rescan Library", systemImage: "arrow.clockwise")
-                            if library.isScanning { Spacer(); ProgressView() }
+                            Label(library.isScanning || sync.state == .syncing ? "Refreshing…" : "Rescan Library",
+                                  systemImage: "arrow.clockwise")
+                            if library.isScanning || sync.state == .syncing { Spacer(); ProgressView() }
                         }
                     }
-                    .disabled(library.isScanning)
+                    .disabled(library.isScanning || sync.state == .syncing)
                     Button {
                         Task { await library.fetchMissingArtwork(); await sync.refreshArtwork() }
                     } label: {
@@ -114,7 +115,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Library")
                 } footer: {
-                    Text("Rescan re-reads the music files on your phone. Fetch Missing Artwork fills in any blank cover — for songs on your phone and for songs that stream from the server.")
+                    Text("Rescan re-reads your phone's own files and refreshes the library from the server. Fetch Missing Artwork fills in any blank cover — for songs on your phone and for songs that stream from the server.")
                 }
 
                 Section {
