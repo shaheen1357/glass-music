@@ -18,6 +18,7 @@ enum FLACMetadata {
         var discNumber: Int?
         var artwork: Data?
         var lyrics: String?
+        var genre: String?
     }
 
     static func read(url: URL) -> Tags? {
@@ -89,6 +90,7 @@ enum FLACMetadata {
                 tags.discNumber = Int(num.trimmingCharacters(in: .whitespaces))
             case "LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS":
                 if tags.lyrics == nil { tags.lyrics = value }
+            case "GENRE": if tags.genre == nil { tags.genre = value }
             default: break
             }
         }

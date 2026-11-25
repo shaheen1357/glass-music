@@ -88,12 +88,12 @@ final class LibraryStore: ObservableObject {
             let id = url.lastPathComponent
             guard seenIDs.insert(id).inserted else { continue }   // dedup same-named files
             if let c = known[id] {
-                // Known file — keep cached metadata, but point at the CURRENT url
-                // (the container path changes on reinstall).
-                result.append(Track(id: c.id, url: url, title: c.title, artist: c.artist,
-                                    album: c.album, albumArtist: c.albumArtist, trackNumber: c.trackNumber,
-                                    discNumber: c.discNumber, duration: c.duration,
-                                    artworkData: c.artworkData, dateAdded: c.dateAdded, lyrics: c.lyrics))
+                // Known file — keep ALL cached metadata (genre, lyrics, everything),
+                // but point at the CURRENT url (the container path changes on reinstall).
+                // Copying the whole struct means a new field never silently drops here.
+                var t = c
+                t.url = url
+                result.append(t)
             } else if let track = await makeTrack(from: url) {
                 result.append(track)
             }
@@ -298,6 +298,7 @@ final class LibraryStore: ObservableObject {
         var duration: Double = 0
         var artworkData: Data?
         var lyrics: String?
+        var genre: String?
         var dateAdded = Date.distantPast
 
         if let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]) {
@@ -341,6 +342,7 @@ final class LibraryStore: ObservableObject {
             if let n = tags.trackNumber { trackNumber = n }
             if let d = tags.discNumber { discNumber = d }
             if let ly = tags.lyrics, !ly.isEmpty { lyrics = ly }
+            if let g = tags.genre, !g.isEmpty { genre = g }
             if artworkData == nil, let pic = tags.artwork { artworkData = Self.thumbnail(from: pic) }
         }
 
@@ -366,7 +368,8 @@ final class LibraryStore: ObservableObject {
             duration: duration,
             artworkData: artworkData,
             dateAdded: dateAdded,
-            lyrics: lyrics
+            lyrics: lyrics,
+            genre: genre
         )
     }
 

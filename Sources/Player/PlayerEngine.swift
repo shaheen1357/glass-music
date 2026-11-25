@@ -21,7 +21,8 @@ final class PlayerEngine {
     var currentTime: Double = 0
     var duration: Double = 0
     var repeatMode: RepeatMode = .off
-    var isShuffled = false
+    var isShuffled = false          // normal shuffle: bounded to the current queue
+    var isSmartShuffle = false      // smart shuffle: unbounded radio from the whole library
     var sleepTimerMinutes: Int? = nil
     private(set) var sleepEndDate: Date? = nil    // for a live countdown in the UI
     var sleepAtTrackEnd = false
@@ -138,6 +139,9 @@ final class PlayerEngine {
     /// Orders songs for shuffle (SmartShuffle: playable now, weighted, spread out).
     /// nil = plain random.
     var shuffleOrder: (([Track]) -> [Track])?
+    /// More songs for Smart Shuffle's endless radio: from the whole library, by the
+    /// recent seed's genre and taste, excluding what's already queued. nil = no radio.
+    var smartRadioMore: ((_ seed: [Track], _ excluding: Set<String>) -> [Track])?
     @ObservationIgnored private var metadataReader: StreamMetadataReader?
     @ObservationIgnored private var streamPlayer: AVPlayer?
     @ObservationIgnored private var streamObservations: [NSKeyValueObservation] = []
@@ -161,6 +165,7 @@ final class PlayerEngine {
         var currentIndex: Int
         var currentTime: Double
         var isShuffled: Bool
+        var isSmartShuffle: Bool?      // optional so a pre-smart-shuffle save still decodes
         var repeatMode: String
     }
     private let stateURL: URL = {
@@ -417,7 +422,9 @@ final class PlayerEngine {
         abortTransition()
         originalQueue = tracks
         queue = tracks
-        if isShuffled {
+        if isSmartShuffle {
+            engageSmartShuffle(keepingFirst: tracks[index], from: tracks)
+        } else if isShuffled {
             applyShuffle(keeping: index)
         } else {
             currentIndex = index
@@ -438,6 +445,7 @@ final class PlayerEngine {
     func playShuffled(_ tracks: [Track]) {
         guard !tracks.isEmpty else { return }
         abortTransition()
+        isSmartShuffle = false
         isShuffled = true
         // Never interrupt: if a song is playing, keep it and queue the shuffled
         // playlist to follow it. Only start fresh when nothing is playing.
@@ -465,10 +473,14 @@ final class PlayerEngine {
             loadError = "You're offline, and none of these songs are on the phone."
             return
         }
-        isShuffled = true
+        // Same mode as the player's tri-state button: engage the unbounded radio, which
+        // then tops up from the whole library as this list plays out.
+        isShuffled = false
+        isSmartShuffle = true
         originalQueue = tracks
         queue = ordered
         currentIndex = 0
+        topUpSmartRadio()
         startCurrent()
     }
 
@@ -699,11 +711,15 @@ final class PlayerEngine {
 
     private func advance(auto: Bool) {
         guard !queue.isEmpty else { return }
+        if isSmartShuffle { topUpSmartRadio() }   // keep the endless radio ahead of the playhead
         if currentIndex + 1 < queue.count {
             currentIndex += 1
             startCurrent()
         } else if repeatMode == .all {
-            currentIndex = 0
+            // Each lap gets a fresh shuffle, not the same sequence again. In-order
+            // repeat still just replays from the top. Repeat-all loops the context, so
+            // even Smart Shuffle loops here rather than pulling new songs in.
+            if isShuffled || isSmartShuffle { reshuffleForLoop() } else { currentIndex = 0 }
             startCurrent()
         } else if autoplayEnabled, let last = currentTrack,
                   let more = onNeedMore?(last, Set(queue.map(\.id))), !more.isEmpty {
@@ -779,17 +795,31 @@ final class PlayerEngine {
         abortTransition()
         if let p = streamPlayer {
             activateSession()
-            // After an interruption the progressive feed is gone; restart the stream at
-            // the point it was interrupted (same path a seek uses) rather than from zero.
-            if let off = streamResumeOffset, let track = streamTrack, let base = streamBaseURL {
-                streamResumeOffset = nil
+            // A plain pause/resume (no interruption) just keeps the stream going.
+            guard let off = streamResumeOffset else {
+                p.play()
+                isPlaying = true
+                updateNowPlayingInfo()
+                return
+            }
+            // After an interruption the progressive feed is gone. If the whole song has
+            // since landed in the cache (buffer-ahead on Wi-Fi), resume from that local
+            // file — instant, no second trip to the server, and the engine's effects come
+            // back with it. Only re-dial the stream when the song isn't cached yet.
+            streamResumeOffset = nil
+            if let track = streamTrack, playableFile(track) != nil {
+                tearDownStream()
+                loadCurrentPaused(at: off)   // cached file at off; the engine path below plays it
+                // fall through
+            } else if let track = streamTrack, let base = streamBaseURL {
                 startStream(track, url: base, token: startToken, offset: off, announce: false)
+                return
             } else {
                 p.play()
                 isPlaying = true
                 updateNowPlayingInfo()
+                return
             }
-            return
         }
         if audioFile == nil {
             if currentTrack != nil { startCurrent() }
@@ -1202,6 +1232,7 @@ final class PlayerEngine {
     // MARK: - Shuffle / repeat
     func toggleShuffle() {
         abortTransition()
+        isSmartShuffle = false          // plain-shuffle toggle leaves smart mode
         isShuffled.toggle()
         guard let current = currentTrack else { return }
         if isShuffled {
@@ -1228,6 +1259,69 @@ final class PlayerEngine {
         rest.shuffle()
         queue = [current] + rest
         currentIndex = 0
+    }
+
+    /// Deal a fresh order for the next lap of a shuffled, repeat-all queue, so no two
+    /// loops play the same sequence. The song that just finished is kept off the front
+    /// so the loop boundary doesn't repeat a track back-to-back.
+    private func reshuffleForLoop() {
+        guard queue.count > 1 else { currentIndex = 0; return }
+        let justPlayed = queue[currentIndex]
+        var next = queue
+        next.shuffle()
+        if let first = next.first, first == justPlayed { next.swapAt(0, next.count - 1) }
+        queue = next
+        currentIndex = 0
+    }
+
+    /// The tri-state shuffle button: off → normal (bounded) → smart (unbounded radio) → off.
+    /// Whatever is playing keeps playing; only what follows is re-dealt.
+    func cycleShuffleMode() {
+        abortTransition()
+        if !isShuffled && !isSmartShuffle {
+            isShuffled = true                               // off → normal
+            if currentTrack != nil { applyShuffle(keeping: currentIndex) }
+        } else if isShuffled {
+            isShuffled = false; isSmartShuffle = true       // normal → smart
+            engageSmartShuffle(keepingFirst: currentTrack,
+                               from: originalQueue.isEmpty ? queue : originalQueue)
+        } else {
+            isSmartShuffle = false                          // smart → off
+            restoreOriginalOrder()
+        }
+        updateNowPlayingInfo()
+        savePlaybackState()
+    }
+
+    /// Keep `first` playing and smart-order the rest of `base` to follow it. The endless
+    /// radio then tops this up from the whole library as the playhead nears the end.
+    private func engageSmartShuffle(keepingFirst first: Track?, from base: [Track]) {
+        let source = base.isEmpty ? queue : base
+        let rest = source.filter { $0.id != first?.id }
+        let ordered = shuffleOrder?(rest) ?? rest.shuffled()
+        queue = (first.map { [$0] } ?? []) + ordered
+        currentIndex = 0
+        topUpSmartRadio()
+    }
+
+    /// Put the queue back to its listed order around the current song (shuffle off).
+    private func restoreOriginalOrder() {
+        guard let current = currentTrack else { return }
+        if let idx = originalQueue.firstIndex(of: current) {
+            queue = originalQueue
+            currentIndex = idx
+        }
+    }
+
+    /// Smart Shuffle's endless radio: when the queue is about to run out — and we're not
+    /// looping the context under repeat-all — pull more same-genre / liked songs from the
+    /// whole library and append them, so playback never ends.
+    private func topUpSmartRadio() {
+        guard isSmartShuffle, repeatMode != .all, let more = smartRadioMore else { return }
+        let remaining = queue.count - 1 - currentIndex
+        guard remaining <= 3 else { return }
+        let add = more(Array(queue.suffix(6)), Set(queue.map(\.id)))
+        if !add.isEmpty { queue.append(contentsOf: add) }
     }
 
     func cycleRepeat() {
@@ -1292,6 +1386,7 @@ final class PlayerEngine {
             currentIndex: currentIndex,
             currentTime: max(0, currentTime),
             isShuffled: isShuffled,
+            isSmartShuffle: isSmartShuffle,
             repeatMode: repeatMode.rawValue
         )
         if let data = try? JSONEncoder().encode(state) {
@@ -1321,6 +1416,7 @@ final class PlayerEngine {
         queue = resolved
         originalQueue = s.originalQueueIDs.compactMap { library.tracksByID[$0] }
         isShuffled = s.isShuffled
+        isSmartShuffle = s.isSmartShuffle ?? false
         repeatMode = RepeatMode(rawValue: s.repeatMode) ?? .off
         if let id = currentID, let idx = resolved.firstIndex(where: { $0.id == id }) {
             currentIndex = idx

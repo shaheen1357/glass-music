@@ -46,6 +46,13 @@ struct MusicApp: App {
                                            isLiked: { playlists.isLiked($0) },
                                            canPlay: { sync.canPlayNow($0) })
                     }
+                    // Smart Shuffle's endless radio: same-genre / liked songs from the
+                    // whole library, seeded by what's been playing.
+                    player.smartRadioMore = { seed, excluding in
+                        SmartShuffle.radio(seed: seed, from: library.tracks, excluding: excluding,
+                                           stats: stats, isLiked: { playlists.isLiked($0) },
+                                           canPlay: { sync.canPlayNow($0) }, limit: 20)
+                    }
                     LyricsLoader.serverLyrics = { track in await sync.serverLyrics(track) }
                     await library.scan()
                     // Restore the last session (paused) once the library is loaded

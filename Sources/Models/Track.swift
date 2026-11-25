@@ -15,6 +15,7 @@ struct Track: Identifiable, Hashable, Codable, Sendable {
     var dateAdded: Date
     var lyrics: String? = nil
     var sourcePath: String? = nil    // server's real file path (remote tracks only)
+    var genre: String? = nil         // from the file's tags / Navidrome; feeds Smart Shuffle
 
     var artwork: UIImage? {
         guard let artworkData else { return nil }
@@ -27,7 +28,7 @@ struct Track: Identifiable, Hashable, Codable, Sendable {
 
 extension Track {
     enum CodingKeys: String, CodingKey {
-        case id, url, title, artist, album, albumArtist, trackNumber, discNumber, duration, artworkData, dateAdded, lyrics, sourcePath
+        case id, url, title, artist, album, albumArtist, trackNumber, discNumber, duration, artworkData, dateAdded, lyrics, sourcePath, genre
     }
     // Tolerant decode: fields added in later versions default when absent, so an
     // older library-cache.json still loads instead of forcing a full rescan.
@@ -47,6 +48,7 @@ extension Track {
         dateAdded = try c.decodeIfPresent(Date.self, forKey: .dateAdded) ?? .distantPast
         lyrics = try c.decodeIfPresent(String.self, forKey: .lyrics)
         sourcePath = try c.decodeIfPresent(String.self, forKey: .sourcePath)
+        genre = try c.decodeIfPresent(String.self, forKey: .genre)
     }
 }
 

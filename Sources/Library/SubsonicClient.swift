@@ -395,6 +395,7 @@ struct SubChild: Decodable, Identifiable, Hashable {
     let title: String?
     let album: String?
     let artist: String?
+    let albumArtist: String?
     let track: Int?
     let discNumber: Int?
     let year: Int?
@@ -408,6 +409,7 @@ struct SubChild: Decodable, Identifiable, Hashable {
     // Navidrome sends the real path only when the player has "Report Real Path" on
     // (absolute, e.g. "/music/aot/x.flac"); otherwise a fake relative one.
     let path: String?
+    let genre: String?
 }
 
 // MARK: - Mapping to the app's Track + song identity
@@ -423,14 +425,15 @@ extension SubsonicClient {
             title: c.title ?? "Unknown",
             artist: c.artist ?? "Unknown Artist",
             album: c.album ?? "Unknown Album",
-            albumArtist: nil,
+            albumArtist: c.albumArtist,
             trackNumber: c.track ?? 0,
             discNumber: c.discNumber ?? 0,
             duration: Double(c.duration ?? 0),
             artworkData: nil,
             dateAdded: SubsonicID.parseDate(c.created),
             lyrics: nil,
-            sourcePath: c.path
+            sourcePath: c.path,
+            genre: c.genre
         )
     }
 }

@@ -346,12 +346,13 @@ struct NowPlayingView: View {
 
     private var bottomBar: some View {
         HStack {
-            Button { Haptics.select(); player.toggleShuffle() } label: {
-                Image(systemName: "shuffle")
-                    .foregroundStyle(player.isShuffled ? Color.accentColor : .white.opacity(0.8))
+            Button { Haptics.select(); player.cycleShuffleMode() } label: {
+                Image(systemName: player.isSmartShuffle ? "sparkles" : "shuffle")
+                    .foregroundStyle(player.isShuffled || player.isSmartShuffle
+                                     ? Color.accentColor : .white.opacity(0.8))
             }
             .accessibilityLabel("Shuffle")
-            .accessibilityValue(player.isShuffled ? "On" : "Off")
+            .accessibilityValue(player.isSmartShuffle ? "Smart" : (player.isShuffled ? "On" : "Off"))
             Spacer()
             VolumeSlider().frame(height: 28).frame(maxWidth: .infinity).padding(.horizontal, 16)
             Spacer()

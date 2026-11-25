@@ -20,13 +20,17 @@ phone and server, the folder-to-playlist feeder, backups. Keep this file.
   the browser reach `https://glassstream.duckdns.org` with a padlock.
 - **folderlinks** — a small script at `~/navidrome/folderlinks/` that feeds new
   songs dropped into a folder to the playlist linked to that folder (§4).
-- The master copy of your music is the **`Flac` folder on the laptop/PC**. The
-  server is a copy, not a backup — keep the master somewhere safe.
+- The master copy of your music is **`~/Music/` on the laptop**, one folder per
+  album or playlist-folder. The server is a copy, not a backup — keep the master
+  somewhere safe.
 
 ## Two things to never lose
 
-1. **The SSH key** — `~/Downloads/ssh-key-2026-10-27 (1).key` on the laptop. It
-   is the *only* way into the server. Back it up. There is no password login.
+1. **The SSH key** — `~/.ssh/oracle-glass` on the laptop, with
+   backup copies in `~/Documents/`. It is the *only* way into the server; there
+   is no password login. **The original key was lost on 2 November 2026 and had
+   to be reinstalled by detaching the server's boot volume — keep more than one
+   copy.**
 2. **A master copy of the music** off the server. The free VM can be reclaimed
    and has no backup; don't let the server be your only copy.
 
@@ -34,10 +38,10 @@ phone and server, the folder-to-playlist feeder, backups. Keep this file.
 
 ## The golden rules (the short version of everything)
 
-- The `Flac` folder on the laptop/PC is the **master**. The server is a copy and
-  a stream source, **not a backup** — a free VM can vanish. Keep the master.
+- `~/Music/` on the laptop is the **master**. The server is a copy and a stream
+  source, **not a backup** — a free VM can vanish. Keep the master.
 - **Never delete a song's only copy.** The phone can't upload to the server, so a
-  phone-only song that isn't in your `Flac` master and isn't on the server is
+  phone-only song that isn't in your `~/Music` master and isn't on the server is
   gone once deleted. Upload first, delete after.
 - **Playlists are shared, and both sides are the master.** Edit on the phone or in
   Navidrome's web UI — adds *and* removals on either side survive and meet in the
@@ -56,18 +60,17 @@ phone and server, the folder-to-playlist feeder, backups. Keep this file.
 ## 1. Get into the server (SSH)
 
 ```bash
-ssh -i "/home/shehin/Downloads/ssh-key-2026-10-27 (1).key" ubuntu@140.245.229.48
+ssh -i ~/.ssh/oracle-glass ubuntu@140.245.229.48
 ```
 
 - `ssh` — open a secure shell on the remote machine.
-- `-i "<path>"` — the identity file (your private key). The quotes matter: the
-  filename has a space and brackets.
+- `-i <path>` — the identity file (your private key).
 - `ubuntu@140.245.229.48` — log in as user `ubuntu` on that IP.
 
 If it refuses with "permissions too open", lock the key down once, then retry:
 
 ```bash
-chmod 600 "/home/shehin/Downloads/ssh-key-2026-10-27 (1).key"
+chmod 600 ~/.ssh/oracle-glass
 ```
 
 Type `exit` to leave the server and return to the laptop.
@@ -80,10 +83,17 @@ Run this **on the laptop** (not inside an SSH session). It copies new/changed
 files up and skips ones already there.
 
 ```bash
-rsync -av --progress --exclude='.Trash*' \
-  -e 'ssh -i "/home/shehin/Downloads/ssh-key-2026-10-27 (1).key"' \
-  "/home/shehin/Music/Flac/" \
-  ubuntu@140.245.229.48:~/navidrome/music/
+# one folder
+rsync -avP --exclude='.Trash*' \
+  -e "ssh -i ~/.ssh/oracle-glass" \
+  ~/Music/<folder>/ \
+  ubuntu@140.245.229.48:/home/ubuntu/navidrome/music/<folder>/
+
+# or the whole library at once
+rsync -avP --exclude='.Trash*' \
+  -e "ssh -i ~/.ssh/oracle-glass" \
+  ~/Music/ \
+  ubuntu@140.245.229.48:/home/ubuntu/navidrome/music/
 ```
 
 What each piece means:
@@ -91,20 +101,24 @@ What each piece means:
 - `rsync` — smart copy; only sends what's missing or changed, resumes if cut off.
 - `-a` — *archive*: recurse into folders and preserve structure/timestamps.
 - `-v` — *verbose*: print what it's doing.
-- `--progress` — show a progress bar per file.
+- `-P` — short for `--partial --progress`: shows a progress bar, and keeps
+  part-transferred files so a re-run resumes instead of starting over.
 - `--exclude='.Trash*'` — skip trash folders.
-- `-e 'ssh -i "<key>"'` — use SSH with your key for the transfer.
-- `"/home/shehin/Music/Flac/"` — the **source** on the laptop. The **trailing
-  slash matters**: with it, the *contents* of `Flac/` go into the destination;
-  without it, the `Flac` folder itself would be nested inside.
-- `ubuntu@...:~/navidrome/music/` — the **destination** on the server.
+- `-e "ssh -i <key>"` — use SSH with your key for the transfer. `-e` names the
+  *program* rsync runs to reach the server, so `ssh` must be in it — handing it a
+  bare key path makes rsync try to execute the key and fail.
+- `~/Music/<folder>/` — the **source** on the laptop. The **trailing slash
+  matters**: with it, the *contents* of the folder go into the destination;
+  without it, the folder itself ends up nested one level deeper.
+- `ubuntu@...:/home/ubuntu/navidrome/music/<folder>/` — the **destination** on
+  the server.
 
 Note: don't add `-z` (compression) — FLAC is already compressed, so it only
 wastes CPU. Don't add `--delete` either: it would remove server files that
 aren't in the laptop's folder.
 
 To copy just one folder, point the source at it, e.g.
-`"/home/shehin/Music/Flac/hope/"` → `...:~/navidrome/music/hope/`.
+`~/Music/snowfall_vibes/` → `...:/home/ubuntu/navidrome/music/snowfall_vibes/`.
 
 **Folder names are identities.** The feeder (§4) knows a folder by its exact
 name, spaces included (`transcend ` really has a trailing space). Renaming a
@@ -439,13 +453,13 @@ update the IP, or the domain stops resolving.
 
 ## 9. Cheat sheet — "I downloaded new music, now what?"
 
-**A new album/folder:** put it in the laptop's `Flac` folder and rsync up (§2).
+**A new album/folder:** put it in `~/Music/` as its own folder and rsync up (§2).
 That's all. Within about 15 minutes the feeder creates a playlist named after the
 folder; open Glass and it's there, songs and all. Rename or trim it from either
 side.
 
 **A song for a folder that already exists** (say a missing track for `aot`):
-put it in that folder in `Flac`, rsync up. Within about 15 minutes it's appended
+put it in that folder under `~/Music/`, rsync up. Within about 15 minutes it's appended
 to the folder's playlist (`attack on titan`); open Glass and it's in Search and in
 the playlist. If the folder feeds nothing (`vlc`, `gen`, `liminal`, `mellow`) it
 shows in Search only — add it to a playlist yourself.
@@ -456,9 +470,9 @@ it to any folder, then add it to the playlist on the phone or in the web UI.
 Upload command (on the laptop):
 
 ```bash
-rsync -av --progress --exclude='.Trash*' \
-  -e 'ssh -i "/home/shehin/Downloads/ssh-key-2026-10-27 (1).key"' \
-  "/home/shehin/Music/Flac/" ubuntu@140.245.229.48:~/navidrome/music/
+rsync -avP --exclude='.Trash*' \
+  -e "ssh -i ~/.ssh/oracle-glass" \
+  ~/Music/<folder>/ ubuntu@140.245.229.48:/home/ubuntu/navidrome/music/<folder>/
 ```
 
 ---
@@ -466,10 +480,10 @@ rsync -av --progress --exclude='.Trash*' \
 ## 10. Scenarios — what's safe, what to do
 
 **You have local files not yet on the server.**
-They exist in one place only, so don't delete them yet. Put them in the `Flac`
-folder, rsync up (§2) — now there's a second copy on the server, and only then is
-it safe to delete the local one. Your data is fine as long as it's in the `Flac`
-master or on the server; the only danger is deleting the last copy before it's
+They exist in one place only, so don't delete them yet. Put them in a folder
+under `~/Music/`, rsync up (§2) — now there's a second copy on the server, and only then is
+it safe to delete the local one. Your data is fine as long as it's in the
+`~/Music` master or on the server; the only danger is deleting the last copy before it's
 uploaded.
 
 **You have music on the server not yet on the phone/laptop.**
@@ -479,9 +493,9 @@ a local master of server-only songs, pull them *down* (same rsync, ends swapped 
 server → laptop):
 
 ```bash
-rsync -av --progress \
-  -e 'ssh -i "/home/shehin/Downloads/ssh-key-2026-10-27 (1).key"' \
-  ubuntu@140.245.229.48:~/navidrome/music/ "/home/shehin/Music/Flac/"
+rsync -avP \
+  -e "ssh -i ~/.ssh/oracle-glass" \
+  ubuntu@140.245.229.48:/home/ubuntu/navidrome/music/ ~/Music/
 ```
 
 **The same song is on both the phone and the server.**
@@ -532,8 +546,8 @@ check the old playlist still plays.
 
 ## 11. Maintenance (every so often)
 
-- Keep the `Flac` master safe — a second copy on the PC or an external drive. One
-  copy on a free VM is not a backup.
+- Keep the `~/Music` master safe — a second copy on the PC or an external drive.
+  One copy on a free VM is not a backup.
 - Back up the Navidrome database **and** `state.json` (§7) before any big change,
   and now and then regardless.
 - Glance at the feeder's log: `tail -30 ~/navidrome/folderlinks/run.log`. Errors
