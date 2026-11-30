@@ -1,0 +1,6 @@
+#!/bin/sh
+# Register the freshly-installed app with SpringBoard so its icon appears.
+# Without this, the .deb lays GlassH.app in /Applications but nothing tells the
+# home screen it exists.
+uicache
+exit 0
