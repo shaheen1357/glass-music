@@ -174,7 +174,7 @@
     NSCharacterSet *ok = [NSCharacterSet alphanumericCharacterSet];
     for (NSUInteger i = 0; i < raw.length && safe.length < 120; i++) {
         unichar ch = [raw characterAtIndex:i];
-        [safe appendFormat:@"%C", [ok characterIsMember:ch] ? ch : (unichar)'_'];
+        [safe appendFormat:@"%C", (unichar)([ok characterIsMember:ch] ? ch : '_')];
     }
     return [[self cacheDir] stringByAppendingPathComponent:[safe stringByAppendingString:@".plist"]];
 }
