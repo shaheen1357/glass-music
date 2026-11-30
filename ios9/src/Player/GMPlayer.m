@@ -4,6 +4,9 @@
 #import "GMSubsonicClient.h"
 #import "GMCache.h"
 #import "GMPlayStats.h"
+#import "GMApp.h"
+#import "GMLibraryStore.h"
+#import "GMMixBuilder.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 
@@ -23,6 +26,7 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
 
 static NSString *const kStreamKbps = @"gm.stream.kbps";
 static NSString *const kOffline    = @"gm.offline";
+static NSString *const kAutoplay   = @"gm.autoplay";
 
 - (instancetype)init {
     if ((self = [super init])) {
@@ -30,6 +34,7 @@ static NSString *const kOffline    = @"gm.offline";
         NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
         _streamKbps = [d objectForKey:kStreamKbps] ? [d integerForKey:kStreamKbps] : 320;
         _offlineOnly = [d boolForKey:kOffline];
+        _autoplayEnabled = [d objectForKey:kAutoplay] ? [d boolForKey:kAutoplay] : YES;
         [self setupRemoteCommands];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(itemEnded:)
             name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
@@ -44,6 +49,10 @@ static NSString *const kOffline    = @"gm.offline";
 - (void)setOfflineOnly:(BOOL)offlineOnly {
     _offlineOnly = offlineOnly;
     [[NSUserDefaults standardUserDefaults] setBool:offlineOnly forKey:kOffline];
+}
+- (void)setAutoplayEnabled:(BOOL)autoplayEnabled {
+    _autoplayEnabled = autoplayEnabled;
+    [[NSUserDefaults standardUserDefaults] setBool:autoplayEnabled forKey:kAutoplay];
 }
 
 - (GMTrack *)currentTrack {
@@ -112,7 +121,27 @@ static NSString *const kOffline    = @"gm.offline";
     if (!self.queue.count) return;
     if (self.index + 1 < (NSInteger)self.queue.count) { self.index++; [self startCurrent]; }
     else if (self.repeatMode == GMRepeatAll) { self.index = 0; [self startCurrent]; }
+    else if ([self appendAutoplay]) { self.index++; [self startCurrent]; }
     else { [self stop]; }
+}
+
+// When the queue runs out: keep going with a favourites-leaning tail from the
+// library (never for live radio). Returns YES if it added anything.
+- (BOOL)appendAutoplay {
+    GMTrack *current = self.currentTrack;
+    if (!self.autoplayEnabled || [current.trackId hasPrefix:@"radio:"]) return NO;
+    NSArray *all = [GMApp shared].library.tracks;
+    if (all.count < 2) return NO;
+    NSMutableSet *have = [NSMutableSet set];
+    for (GMTrack *t in self.queue) [have addObject:t.trackId];
+    NSMutableArray *tail = [NSMutableArray array];
+    for (GMTrack *t in [GMMixBuilder autoplayFrom:all limit:20])
+        if (![have containsObject:t.trackId]) [tail addObject:t];
+    if (!tail.count) return NO;
+    NSMutableArray *q = [self.queue mutableCopy];
+    [q addObjectsFromArray:tail];
+    self.queue = q; self.baseOrder = q;
+    return YES;
 }
 
 - (void)previous {

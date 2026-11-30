@@ -62,7 +62,7 @@ typedef NS_ENUM(NSInteger, GMSettingsSection) {
 
 - (NSString *)tableView:(UITableView *)t titleForFooterInSection:(NSInteger)s {
     if (s == GMSecPlayback)
-        return @"Original streams the server's own file; lower bitrates convert on the server and start faster. Offline Mode plays only downloaded songs.";
+        return @"Original streams the server's own file; lower bitrates convert on the server and start faster. Offline Mode plays only downloaded songs. Autoplay keeps going with similar songs when the queue runs out.";
     if (s == GMSecAbout)
         return @"glass-music for iOS 9 · Navidrome / Subsonic streaming.";
     return nil;
@@ -70,7 +70,7 @@ typedef NS_ENUM(NSInteger, GMSettingsSection) {
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
     switch (s) {
-        case GMSecPlayback: return 3;                                   // quality, offline, sleep
+        case GMSecPlayback: return 4;                                   // quality, offline, autoplay, sleep
         case GMSecLibrary:  return 2;                                   // songs, rescan
         case GMSecStorage:  return 2;                                   // downloads, clear
         case GMSecServer:   return [GMApp shared].isConfigured ? 3 : 1; // url/account/signout or connect
@@ -98,6 +98,12 @@ typedef NS_ENUM(NSInteger, GMSettingsSection) {
                 UISwitch *sw = [[UISwitch alloc] init];
                 sw.on = app.player.offlineOnly;
                 [sw addTarget:self action:@selector(toggleOffline:) forControlEvents:UIControlEventValueChanged];
+                c.accessoryView = sw;
+            } else if (ip.row == 2) {
+                c.textLabel.text = @"Autoplay"; c.selectionStyle = UITableViewCellSelectionStyleNone;
+                UISwitch *sw = [[UISwitch alloc] init];
+                sw.on = app.player.autoplayEnabled;
+                [sw addTarget:self action:@selector(toggleAutoplay:) forControlEvents:UIControlEventValueChanged];
                 c.accessoryView = sw;
             } else { c.textLabel.text = @"Sleep Timer"; c.detailTextLabel.text = [self sleepLabel];
                      c.accessoryType = UITableViewCellAccessoryDisclosureIndicator; }
@@ -135,12 +141,13 @@ typedef NS_ENUM(NSInteger, GMSettingsSection) {
 #pragma mark - Actions
 
 - (void)toggleOffline:(UISwitch *)sw { [GMApp shared].player.offlineOnly = sw.on; }
+- (void)toggleAutoplay:(UISwitch *)sw { [GMApp shared].player.autoplayEnabled = sw.on; }
 
 - (void)tableView:(UITableView *)t didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [t deselectRowAtIndexPath:ip animated:YES];
     GMApp *app = [GMApp shared];
     if (ip.section == GMSecPlayback && ip.row == 0) [self pickQuality];
-    else if (ip.section == GMSecPlayback && ip.row == 2) [self pickSleep];
+    else if (ip.section == GMSecPlayback && ip.row == 3) [self pickSleep];
     else if (ip.section == GMSecLibrary && ip.row == 1) [app reloadLibrary];
     else if (ip.section == GMSecStorage && ip.row == 1) [self confirmClearDownloads];
     else if (ip.section == GMSecServer) {

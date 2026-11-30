@@ -12,6 +12,7 @@ typedef NS_ENUM(NSInteger, GMRepeatMode) { GMRepeatOff, GMRepeatAll, GMRepeatOne
 @property (nonatomic, strong) GMSubsonicClient *client;
 @property (nonatomic, assign) NSInteger streamKbps;         // 0 = original; persisted
 @property (nonatomic, assign) BOOL offlineOnly;             // play only downloaded songs; persisted
+@property (nonatomic, assign) BOOL autoplayEnabled;        // keep going with similar songs; persisted (default YES)
 
 @property (nonatomic, readonly) GMTrack *currentTrack;
 @property (nonatomic, readonly) BOOL isPlaying;
