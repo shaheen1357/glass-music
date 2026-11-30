@@ -90,6 +90,28 @@ NSString *const GMDownloadsChanged = @"GMDownloadsChanged";
     [self save]; [self notify];
 }
 
+- (void)removeAllDownloads {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *tid in [_index copy]) {
+        GMTrack *t = [GMTrack fromDictionary:_index[tid]];
+        if (t) [fm removeItemAtPath:[self filePathFor:t] error:nil];
+    }
+    [_index removeAllObjects];
+    [self save]; [self notify];
+}
+
+- (long long)totalBytes {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    long long total = 0;
+    for (NSString *tid in _index) {
+        GMTrack *t = [GMTrack fromDictionary:_index[tid]];
+        if (!t) continue;
+        NSDictionary *attrs = [fm attributesOfItemAtPath:[self filePathFor:t] error:nil];
+        total += [attrs fileSize];
+    }
+    return total;
+}
+
 - (NSArray<GMTrack *> *)downloadedTracks {
     NSMutableArray *out = [NSMutableArray array];
     for (NSString *tid in _index) {

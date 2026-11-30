@@ -14,6 +14,8 @@ extern NSString *const GMDownloadsChanged;
 - (NSURL *)localURLForTrack:(GMTrack *)track;    // file URL if downloaded, else nil
 - (void)downloadTrack:(GMTrack *)track client:(GMSubsonicClient *)client;
 - (void)removeDownload:(GMTrack *)track;
+- (void)removeAllDownloads;
 - (NSArray<GMTrack *> *)downloadedTracks;        // reconstructed from the index
+- (long long)totalBytes;                         // size of all downloaded files
 
 @end

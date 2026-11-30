@@ -71,4 +71,12 @@ static NSString *const kPass = @"gm.server.pass";
     [self.playlists reloadWithClient:self.client];
 }
 
+- (void)signOut {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d removeObjectForKey:kURL]; [d removeObjectForKey:kUser]; [d removeObjectForKey:kPass];
+    [self.player stop];
+    [self rebuildClient];   // client now nil
+    [[NSNotificationCenter defaultCenter] postNotificationName:GMServerConfigChanged object:self];
+}
+
 @end

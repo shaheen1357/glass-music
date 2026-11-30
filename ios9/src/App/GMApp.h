@@ -23,5 +23,6 @@ extern NSString *const GMServerConfigChanged;
 // Save a new server, rebuild the client, reload. Pass empty password to keep the old one.
 - (void)configureServer:(NSString *)urlString username:(NSString *)username password:(NSString *)password;
 - (void)reloadLibrary;
+- (void)signOut;   // forget the server, stop playback, drop the client
 
 @end

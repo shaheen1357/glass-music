@@ -16,18 +16,34 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
 @property (nonatomic, assign) BOOL isPlaying;
 @property (nonatomic, strong) id timeObserver;
 @property (nonatomic, strong) NSArray<GMTrack *> *baseOrder;   // pre-shuffle order
+@property (nonatomic, strong) NSTimer *sleepTimer;
 @end
 
 @implementation GMPlayer
 
+static NSString *const kStreamKbps = @"gm.stream.kbps";
+static NSString *const kOffline    = @"gm.offline";
+
 - (instancetype)init {
     if ((self = [super init])) {
-        _queue = @[]; _index = -1; _streamKbps = 320;
+        _queue = @[]; _index = -1;
+        NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+        _streamKbps = [d objectForKey:kStreamKbps] ? [d integerForKey:kStreamKbps] : 320;
+        _offlineOnly = [d boolForKey:kOffline];
         [self setupRemoteCommands];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(itemEnded:)
             name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
     }
     return self;
+}
+
+- (void)setStreamKbps:(NSInteger)kbps {
+    _streamKbps = kbps;
+    [[NSUserDefaults standardUserDefaults] setInteger:kbps forKey:kStreamKbps];
+}
+- (void)setOfflineOnly:(BOOL)offlineOnly {
+    _offlineOnly = offlineOnly;
+    [[NSUserDefaults standardUserDefaults] setBool:offlineOnly forKey:kOffline];
 }
 
 - (GMTrack *)currentTrack {
@@ -38,6 +54,15 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
 
 - (void)playTracks:(NSArray<GMTrack *> *)tracks startAt:(NSInteger)index {
     if (!tracks.count) return;
+    if (self.offlineOnly) {
+        GMTrack *wanted = (index >= 0 && index < (NSInteger)tracks.count) ? tracks[index] : nil;
+        NSMutableArray *playable = [NSMutableArray array];
+        for (GMTrack *t in tracks)
+            if (![t isRemote] || [[GMCache shared] localURLForTrack:t]) [playable addObject:t];
+        if (!playable.count) return;                    // nothing downloaded to play offline
+        NSInteger ni = wanted ? [playable indexOfObject:wanted] : 0;
+        tracks = playable; index = (ni == NSNotFound) ? 0 : ni;
+    }
     self.baseOrder = tracks;
     if (self.shuffled) {
         GMTrack *first = (index >= 0 && index < (NSInteger)tracks.count) ? tracks[index] : tracks[0];
@@ -55,6 +80,7 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
     if (!t) return;
     NSURL *url = [[GMCache shared] localURLForTrack:t];   // downloaded copy plays offline
     if (!url) {
+        if (self.offlineOnly && t.isRemote) { [self stop]; return; }   // offline: don't stream
         if (t.isRemote && self.client) {
             url = [self.client streamURLForId:[GMSubsonicID serverIDFor:t.trackId]
                                    maxBitRate:self.streamKbps format:@"mp3"];
@@ -144,6 +170,24 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
                     : (self.repeatMode == GMRepeatAll) ? GMRepeatOne : GMRepeatOff;
     [self changed];
 }
+
+#pragma mark - Sleep timer
+
+- (void)startSleepTimer:(NSInteger)minutes {
+    [self cancelSleepTimer];
+    if (minutes <= 0) { [self changed]; return; }
+    _sleepMinutes = minutes;
+    _sleepFireDate = [NSDate dateWithTimeIntervalSinceNow:minutes * 60];
+    self.sleepTimer = [NSTimer scheduledTimerWithTimeInterval:minutes * 60 target:self
+        selector:@selector(sleepFired) userInfo:nil repeats:NO];
+    [self changed];
+}
+- (void)cancelSleepTimer {
+    [self.sleepTimer invalidate]; self.sleepTimer = nil;
+    _sleepMinutes = 0; _sleepFireDate = nil;
+    [self changed];
+}
+- (void)sleepFired { [self stop]; [self cancelSleepTimer]; }
 
 #pragma mark - Time / now playing
 

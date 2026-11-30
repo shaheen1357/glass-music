@@ -10,7 +10,8 @@ typedef NS_ENUM(NSInteger, GMRepeatMode) { GMRepeatOff, GMRepeatAll, GMRepeatOne
 @interface GMPlayer : NSObject
 
 @property (nonatomic, strong) GMSubsonicClient *client;
-@property (nonatomic, assign) NSInteger streamKbps;         // default 320
+@property (nonatomic, assign) NSInteger streamKbps;         // 0 = original; persisted
+@property (nonatomic, assign) BOOL offlineOnly;             // play only downloaded songs; persisted
 
 @property (nonatomic, readonly) GMTrack *currentTrack;
 @property (nonatomic, readonly) BOOL isPlaying;
@@ -20,8 +21,15 @@ typedef NS_ENUM(NSInteger, GMRepeatMode) { GMRepeatOff, GMRepeatAll, GMRepeatOne
 @property (nonatomic, readonly) NSTimeInterval currentTime;
 @property (nonatomic, readonly) NSTimeInterval duration;
 
+// Sleep timer: pause after N minutes. 0 = off; sleepFireDate is nil when off.
+@property (nonatomic, readonly) NSInteger sleepMinutes;
+@property (nonatomic, readonly) NSDate *sleepFireDate;
+- (void)startSleepTimer:(NSInteger)minutes;
+- (void)cancelSleepTimer;
+
 - (void)playTracks:(NSArray<GMTrack *> *)tracks startAt:(NSInteger)index;
 - (void)togglePlayPause;
+- (void)stop;
 - (void)next;
 - (void)previous;
 - (void)seekTo:(NSTimeInterval)seconds;
