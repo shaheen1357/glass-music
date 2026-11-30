@@ -69,7 +69,7 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
     [self addTimeObserver];
     [self.avPlayer play];
     self.isPlaying = YES;
-    [[GMPlayStats shared] recordPlay:t.trackId];
+    if (![t.trackId hasPrefix:@"radio:"]) [[GMPlayStats shared] recordPlay:t.trackId];   // live radio isn't a library song
     if (t.isRemote) [self.client scrobble:[GMSubsonicID serverIDFor:t.trackId]];
     [self updateNowPlaying];
     [self changed];

@@ -174,4 +174,21 @@ static NSString *GMrandomSalt(void) {
         items:@[[NSURLQueryItem queryItemWithName:@"id" value:serverId]] done:nil];
 }
 
+- (void)radioStations:(GMJSONBlock)done {
+    [self get:@"getInternetRadioStations" items:nil done:done];
+}
+- (void)createRadioStation:(NSString *)name streamURL:(NSString *)streamURL
+                  homepage:(NSString *)homepage done:(GMErrorBlock)done {
+    NSMutableArray *items = [@[
+        [NSURLQueryItem queryItemWithName:@"name" value:name ?: @"Station"],
+        [NSURLQueryItem queryItemWithName:@"streamUrl" value:streamURL ?: @""],
+    ] mutableCopy];
+    if (homepage.length) [items addObject:[NSURLQueryItem queryItemWithName:@"homepageUrl" value:homepage]];
+    [self get:@"createInternetRadioStation" items:items done:^(NSDictionary *sr, NSError *e) { if (done) done(e); }];
+}
+- (void)deleteRadioStation:(NSString *)serverId done:(GMErrorBlock)done {
+    [self get:@"deleteInternetRadioStation" items:@[[NSURLQueryItem queryItemWithName:@"id" value:serverId]]
+         done:^(NSDictionary *sr, NSError *e) { if (done) done(e); }];
+}
+
 @end

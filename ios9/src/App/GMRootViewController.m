@@ -5,6 +5,7 @@
 #import "GMHomeViewController.h"
 #import "GMLibraryViewController.h"
 #import "GMSearchViewController.h"
+#import "GMRadioViewController.h"
 #import "GMNowPlayingViewController.h"
 
 // --- Placeholder screen for tabs not yet built out. ---
@@ -42,7 +43,7 @@
     self.viewControllers = @[
         [self nav:[[GMHomeViewController alloc] init] title:@"Home"],
         [self nav:library title:@"Library"],
-        [self nav:[self placeholder:@"Radio" note:@"Radio — stations"] title:@"Radio"],
+        [self nav:[[GMRadioViewController alloc] init] title:@"Radio"],
         [self nav:[[GMSearchViewController alloc] init] title:@"Search"],
     ];
     self.selectedIndex = 1;

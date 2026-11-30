@@ -34,4 +34,10 @@ typedef void(^GMStringBlock)(NSString *value);
 - (void)scrobble:(NSString *)serverId;
 - (void)star:(NSString *)serverId starred:(BOOL)starred;
 
+// Internet radio stations held on the server (shared with the web player).
+- (void)radioStations:(GMJSONBlock)done;   // response[@"internetRadioStations"][@"internetRadioStation"]
+- (void)createRadioStation:(NSString *)name streamURL:(NSString *)streamURL
+                  homepage:(NSString *)homepage done:(GMErrorBlock)done;
+- (void)deleteRadioStation:(NSString *)serverId done:(GMErrorBlock)done;
+
 @end
