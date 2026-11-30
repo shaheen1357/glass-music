@@ -1,8 +1,8 @@
-Package: com.shehin.glassh
-Name: GlassH
-Version: 0.0.1
+Package: com.shehin.glass
+Name: Glass
+Version: 0.1.0
 Architecture: iphoneos-arm
-Description: glass-music iOS 9 port - milestone 0 (draws H on screen)
+Description: glass-music for iPad 2 — Navidrome music client (iOS 9 port)
 Maintainer: Shehin
 Author: Shehin
 Section: Applications

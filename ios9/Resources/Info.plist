@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>GlassH</string>
+	<string>Glass</string>
 	<key>CFBundleDisplayName</key>
-	<string>GlassH</string>
+	<string>Glass</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.shehin.glassh</string>
+	<string>com.shehin.glass</string>
 	<key>CFBundleExecutable</key>
-	<string>GlassH</string>
+	<string>Glass</string>
 	<key>CFBundleVersion</key>
-	<string>1.0</string>
+	<string>0.1.0</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>0.1.0</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>LSRequiresIPhoneOS</key>
@@ -25,9 +25,20 @@
 		<integer>1</integer>
 		<integer>2</integer>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
