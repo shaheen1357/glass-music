@@ -1,0 +1,9 @@
+Package: com.shehin.glassh
+Name: GlassH
+Version: 0.0.1
+Architecture: iphoneos-arm
+Description: glass-music iOS 9 port - milestone 0 (draws H on screen)
+Maintainer: Shehin
+Author: Shehin
+Section: Applications
+Depends: firmware (>= 9.0)

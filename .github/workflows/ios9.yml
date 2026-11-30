@@ -1,0 +1,49 @@
+# Milestone 0: build the "H" app for the jailbroken iPad 2 (armv7 / iOS 9) on CI.
+# This run is a PROBE. The app code is standard UIKit and will be fine; the part
+# that may jam is getting an armv7-capable iOS SDK + toolchain onto the runner.
+# Whatever this run prints at the Theos/make step is the real constraint to solve.
+
+name: ios9
+
+on:
+  push:
+    branches: [ios9]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: System deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync perl curl git unzip
+
+      - name: Install Theos (toolchain + SDKs)
+        run: |
+          export THEOS=$HOME/theos
+          # Official installer: pulls the Linux toolchain and the SDKs repo.
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" || true
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "---- SDKs present ----"
+          ls -1 "$THEOS/sdks" 2>/dev/null || echo "(no sdks dir)"
+          echo "---- toolchain ----"
+          ls -1 "$THEOS/toolchain" 2>/dev/null || echo "(no toolchain dir)"
+
+      - name: Build GlassH
+        run: |
+          export THEOS=$HOME/theos
+          cd ios9
+          make package FINALPACKAGE=1 MESSAGE=yes 2>&1 | tee build.log
+
+      - name: Upload .deb
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassH
+          path: |
+            ios9/packages/*.deb
+            ios9/build.log
+          if-no-files-found: warn
