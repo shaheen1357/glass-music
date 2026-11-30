@@ -3,6 +3,7 @@
 #import "GMSubsonicID.h"
 #import "GMSubsonicClient.h"
 #import "GMCache.h"
+#import "GMPlayStats.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 
@@ -68,6 +69,7 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
     [self addTimeObserver];
     [self.avPlayer play];
     self.isPlaying = YES;
+    [[GMPlayStats shared] recordPlay:t.trackId];
     if (t.isRemote) [self.client scrobble:[GMSubsonicID serverIDFor:t.trackId]];
     [self updateNowPlaying];
     [self changed];

@@ -5,6 +5,7 @@
 #import "GMPlayer.h"
 #import "GMTrack.h"
 #import "GMTrackCell.h"
+#import "GMSmartShuffle.h"
 
 @implementation GMHomeViewController {
     NSArray<GMTrack *> *_downloaded;
@@ -34,7 +35,7 @@
 }
 
 - (NSInteger)tableView:(UITableView *)t numberOfRowsInSection:(NSInteger)s {
-    return (s == 0) ? 1 : _downloaded.count;
+    return (s == 0) ? 2 : _downloaded.count;
 }
 
 - (CGFloat)tableView:(UITableView *)t heightForRowAtIndexPath:(NSIndexPath *)ip {
@@ -45,7 +46,7 @@
     if (ip.section == 0) {
         UITableViewCell *c = [t dequeueReusableCellWithIdentifier:@"a"];
         if (!c) c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"a"];
-        c.textLabel.text = @"🔀  Shuffle all songs";
+        c.textLabel.text = (ip.row == 0) ? @"🔀  Shuffle all songs" : @"✨  Smart Shuffle";
         c.textLabel.textAlignment = NSTextAlignmentCenter;
         c.textLabel.textColor = self.view.tintColor;
         return c;
@@ -61,7 +62,12 @@
     if (ip.section == 0) {
         NSArray *all = [GMApp shared].library.tracks;
         if (!all.count) return;
-        p.shuffled = YES; [p playTracks:all startAt:arc4random_uniform((uint32_t)all.count)];
+        if (ip.row == 0) {
+            p.shuffled = YES; [p playTracks:all startAt:arc4random_uniform((uint32_t)all.count)];
+        } else {
+            NSArray *ordered = [GMSmartShuffle order:all];
+            p.shuffled = NO; [p playTracks:ordered startAt:0];
+        }
     } else {
         p.shuffled = NO; [p playTracks:_downloaded startAt:ip.row];
     }
