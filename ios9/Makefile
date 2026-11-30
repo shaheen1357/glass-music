@@ -11,7 +11,7 @@ include $(THEOS)/makefiles/common.mk
 APPLICATION_NAME = Glass
 
 Glass_FILES = main.m $(shell find src -name '*.m')
-Glass_FRAMEWORKS = UIKit CoreGraphics QuartzCore Foundation AVFoundation CoreMedia
+Glass_FRAMEWORKS = UIKit CoreGraphics QuartzCore Foundation AVFoundation CoreMedia MediaPlayer
 Glass_CFLAGS = -fobjc-arc $(addprefix -I,$(shell find src -type d))
 
 include $(THEOS_MAKE_PATH)/application.mk

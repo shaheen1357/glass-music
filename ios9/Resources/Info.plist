@@ -5,7 +5,7 @@
 	<key>CFBundleName</key>
 	<string>Glass</string>
 	<key>CFBundleDisplayName</key>
-	<string>Glass</string>
+	<string>music</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.shehin.glass</string>
 	<key>CFBundleExecutable</key>
@@ -29,6 +29,32 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>Icon-29</string>
+				<string>Icon-40</string>
+				<string>Icon-60</string>
+			</array>
+		</dict>
+	</dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>Icon-29</string>
+				<string>Icon-40</string>
+				<string>Icon-60</string>
+				<string>Icon-76</string>
+				<string>Icon-83.5</string>
+			</array>
+		</dict>
+	</dict>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

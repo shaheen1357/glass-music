@@ -1,19 +1,22 @@
 #import "GMRootViewController.h"
+#import "GMApp.h"
+#import "GMPlayer.h"
+#import "GMTrack.h"
+#import "GMLibraryViewController.h"
+#import "GMNowPlayingViewController.h"
 
-// --- Placeholder screen, one per tab until each is built out. ---
+// --- Placeholder screen for tabs not yet built out. ---
 @interface GMPlaceholderViewController : UIViewController
 @property (nonatomic, copy) NSString *note;
 @end
-
 @implementation GMPlaceholderViewController
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor whiteColor];
     UILabel *l = [[UILabel alloc] initWithFrame:self.view.bounds];
     l.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    l.textAlignment = NSTextAlignmentCenter;
-    l.textColor = [UIColor colorWithWhite:0.6 alpha:1];
-    l.font = [UIFont systemFontOfSize:17];
+    l.textAlignment = NSTextAlignmentCenter; l.numberOfLines = 0;
+    l.textColor = [UIColor colorWithWhite:0.6 alpha:1]; l.font = [UIFont systemFontOfSize:16];
     l.text = self.note ?: self.title;
     [self.view addSubview:l];
 }
@@ -22,29 +25,38 @@
 
 @interface GMRootViewController ()
 @property (nonatomic, strong) UIControl *miniPlayer;
+@property (nonatomic, strong) UILabel *miniLabel;
+@property (nonatomic, strong) UIButton *miniPlay;
 @end
 
 @implementation GMRootViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.tintColor = [UIColor colorWithRed:0.40 green:0.47 blue:0.95 alpha:1]; // accent
+    self.view.tintColor = [UIColor colorWithRed:0.52 green:0.58 blue:0.98 alpha:1];
+
+    GMLibraryViewController *library = [[GMLibraryViewController alloc] init];
 
     self.viewControllers = @[
-        [self tab:@"Home"    note:@"Home — recents, mixes, quick picks"],
-        [self tab:@"Library" note:@"Library — songs, albums, artists, playlists"],
-        [self tab:@"Radio"   note:@"Radio — stations"],
-        [self tab:@"Search"  note:@"Search"],
+        [self nav:[self placeholder:@"Home" note:@"Home — recents & mixes"] title:@"Home"],
+        [self nav:library title:@"Library"],
+        [self nav:[self placeholder:@"Radio" note:@"Radio — stations"] title:@"Radio"],
+        [self nav:[self placeholder:@"Search" note:@"Search"] title:@"Search"],
     ];
+    self.selectedIndex = 1;
 
     [self buildMiniPlayer];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateMini)
+        name:GMPlayerDidChange object:nil];
+    [self updateMini];
 }
 
-- (UINavigationController *)tab:(NSString *)title note:(NSString *)note {
+- (UIViewController *)placeholder:(NSString *)title note:(NSString *)note {
     GMPlaceholderViewController *vc = [[GMPlaceholderViewController alloc] init];
-    vc.title = title;
-    vc.note = note;
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    vc.title = title; vc.note = note; return vc;
+}
+- (UINavigationController *)nav:(UIViewController *)root title:(NSString *)title {
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:root];
     nav.tabBarItem = [[UITabBarItem alloc] initWithTitle:title image:nil tag:0];
     return nav;
 }
@@ -55,37 +67,54 @@
     [self.miniPlayer addTarget:self action:@selector(presentNowPlaying)
               forControlEvents:UIControlEventTouchUpInside];
 
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(16, 0, 240, 56)];
-    l.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    l.font = [UIFont systemFontOfSize:15];
-    l.textColor = [UIColor darkGrayColor];
-    l.text = @"Not playing";
-    l.tag = 99;
-    [self.miniPlayer addSubview:l];
-
-    UIView *hair = [[UIView alloc] init];
+    UIView *hair = [[UIView alloc] init]; hair.tag = 98;
     hair.backgroundColor = [UIColor colorWithWhite:0.85 alpha:1];
-    hair.tag = 98;
     [self.miniPlayer addSubview:hair];
+
+    self.miniLabel = [[UILabel alloc] init];
+    self.miniLabel.font = [UIFont systemFontOfSize:14];
+    self.miniLabel.textColor = [UIColor darkGrayColor];
+    [self.miniPlayer addSubview:self.miniLabel];
+
+    self.miniPlay = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.miniPlay.titleLabel.font = [UIFont systemFontOfSize:22];
+    [self.miniPlay setTitleColor:[UIColor darkGrayColor] forState:UIControlStateNormal];
+    [self.miniPlay addTarget:self action:@selector(miniPlayTapped)
+            forControlEvents:UIControlEventTouchUpInside];
+    [self.miniPlayer addSubview:self.miniPlay];
 
     [self.view addSubview:self.miniPlayer];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    CGFloat h = 56;
+    CGFloat h = 52, W = self.view.bounds.size.width;
     CGFloat barTop = CGRectGetMinY(self.tabBar.frame);
-    self.miniPlayer.frame = CGRectMake(0, barTop - h, self.view.bounds.size.width, h);
-    [self.miniPlayer viewWithTag:98].frame = CGRectMake(0, 0, self.miniPlayer.bounds.size.width, 0.5);
+    self.miniPlayer.frame = CGRectMake(0, barTop - h, W, h);
+    [self.miniPlayer viewWithTag:98].frame = CGRectMake(0, 0, W, 0.5);
+    self.miniLabel.frame = CGRectMake(16, 0, W - 72, h);
+    self.miniPlay.frame = CGRectMake(W - 56, 0, 48, h);
 }
 
+- (void)updateMini {
+    GMPlayer *p = [GMApp shared].player;
+    GMTrack *t = p.currentTrack;
+    BOOL show = (t != nil);
+    self.miniPlayer.hidden = !show;
+    if (!show) return;
+    self.miniLabel.text = [NSString stringWithFormat:@"%@ — %@", t.title, t.artist];
+    [self.miniPlay setTitle:(p.isPlaying ? @"❚❚" : @"▶") forState:UIControlStateNormal];
+}
+
+- (void)miniPlayTapped { [[GMApp shared].player togglePlayPause]; }
+
 - (void)presentNowPlaying {
-    // Placeholder until GMNowPlayingViewController lands.
-    GMPlaceholderViewController *np = [[GMPlaceholderViewController alloc] init];
-    np.note = @"Now Playing";
-    np.view.backgroundColor = [UIColor blackColor];
+    GMNowPlayingViewController *np = [[GMNowPlayingViewController alloc] init];
     np.modalPresentationStyle = UIModalPresentationFullScreen;
+    np.modalTransitionStyle = UIModalTransitionStyleCoverVertical;
     [self presentViewController:np animated:YES completion:nil];
 }
+
+- (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 
 @end
