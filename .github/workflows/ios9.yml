@@ -16,7 +16,10 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # NOT ubuntu-latest: it is now 26.04, where install-theos's apt dependency
+    # list (libxml2 by bare name) no longer resolves. 22.04 is what the Theos
+    # Linux installer expects.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
 
