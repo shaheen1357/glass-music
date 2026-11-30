@@ -1,7 +1,11 @@
 # Milestone 0: build the "H" app for the jailbroken iPad 2 (armv7 / iOS 9) on CI.
-# This run is a PROBE. The app code is standard UIKit and will be fine; the part
-# that may jam is getting an armv7-capable iOS SDK + toolchain onto the runner.
-# Whatever this run prints at the Theos/make step is the real constraint to solve.
+#
+# Round 2. Round 1 failed before the real question — Theos never installed,
+# because THEOS was pre-set and the installer's failure was hidden by `|| true`.
+# Fixed here: install-theos runs with THEOS unset (as the maintained theos-build
+# action does), and we print the SDK list so this run answers the one thing that
+# actually matters — is there an armv7-capable iOS SDK on the runner, or must we
+# source one (iOS 11+ SDKs dropped 32-bit).
 
 name: ios9
 
@@ -21,24 +25,29 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential fakeroot rsync perl curl git unzip
 
-      - name: Install Theos (toolchain + SDKs)
+      - name: Install Theos
+        run: |
+          # Do NOT pre-set THEOS; the installer populates ~/theos itself.
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Show what Theos gave us
         run: |
           export THEOS=$HOME/theos
-          # Official installer: pulls the Linux toolchain and the SDKs repo.
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" || true
-          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          echo "---- SDKs present ----"
+          echo "---- makefiles present? ----"
+          ls "$THEOS/makefiles/common.mk" && echo OK || echo "MISSING — install still broken"
+          echo "---- SDKs available ----"
           ls -1 "$THEOS/sdks" 2>/dev/null || echo "(no sdks dir)"
           echo "---- toolchain ----"
           ls -1 "$THEOS/toolchain" 2>/dev/null || echo "(no toolchain dir)"
 
-      - name: Build GlassH
+      - name: Build GlassH (armv7)
         run: |
           export THEOS=$HOME/theos
           cd ios9
-          make package FINALPACKAGE=1 MESSAGE=yes 2>&1 | tee build.log
+          make clean package FINALPACKAGE=1 2>&1 | tee build.log
 
-      - name: Upload .deb
+      - name: Upload artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
