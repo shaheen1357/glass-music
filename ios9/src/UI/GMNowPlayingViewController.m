@@ -6,6 +6,7 @@
 #import "GMSubsonicClient.h"
 #import "GMCache.h"
 #import "GMPlaylistStore.h"
+#import "GMLyricsViewController.h"
 
 static NSString *GMFmtTime(NSTimeInterval s) {
     if (!(s > 0) || s != s) s = 0;
@@ -18,7 +19,7 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     UILabel *_title, *_artist, *_elapsed, *_remain;
     UISlider *_scrubber;
     UIButton *_prev, *_playBtn, *_next, *_shuffleBtn, *_repeatBtn;
-    UIButton *_likeBtn, *_dlBtn;
+    UIButton *_likeBtn, *_dlBtn, *_lyricsBtn;
     BOOL _scrubbing;
     NSString *_artKey;
     UIColor *_accent;
@@ -69,6 +70,10 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     _dlBtn   = [self control:@"⬇" size:24 action:@selector(download)];
     [self.view addSubview:_likeBtn]; [self.view addSubview:_dlBtn];
 
+    _lyricsBtn = [self control:@"Lyrics" size:15 action:@selector(showLyrics)];
+    _lyricsBtn.alpha = 0.75;
+    [self.view addSubview:_lyricsBtn];
+
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(update)
         name:GMPlayerDidChange object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(update)
@@ -113,6 +118,7 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     _next.frame       = CGRectMake(cw/2 + 70,  cy + 14, 60, 42);
     _shuffleBtn.frame = CGRectMake(40, cy + 18, 44, 34);
     _repeatBtn.frame  = CGRectMake(W - 84, cy + 18, 44, 34);
+    _lyricsBtn.frame  = CGRectMake(W/2 - 60, cy + 92, 120, 34);
 }
 
 - (void)update {
@@ -126,6 +132,8 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     BOOL dl = [[GMCache shared] isDownloaded:t], dling = [[GMCache shared] isDownloading:t];
     [_dlBtn setTitle:(dl ? @"✓" : (dling ? @"…" : @"⬇")) forState:UIControlStateNormal];
     _dlBtn.alpha = t ? 1 : 0.3;
+    _lyricsBtn.alpha = t ? 0.75 : 0.25;
+    _lyricsBtn.enabled = t != nil;
     [_playBtn setTitle:(p.isPlaying ? @"❚❚" : @"▶") forState:UIControlStateNormal];
     _shuffleBtn.alpha = p.shuffled ? 1.0 : 0.4;
     _repeatBtn.alpha = (p.repeatMode == GMRepeatOff) ? 0.4 : 1.0;
@@ -167,6 +175,13 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     if ([[GMCache shared] isDownloaded:t]) [[GMCache shared] removeDownload:t];
     else [[GMCache shared] downloadTrack:t client:[GMApp shared].client];
     [self update];
+}
+
+- (void)showLyrics {
+    GMTrack *t = [GMApp shared].player.currentTrack; if (!t) return;
+    GMLyricsViewController *lv = [[GMLyricsViewController alloc] initWithTrack:t];
+    lv.modalTransitionStyle = UIModalTransitionStyleCoverVertical;
+    [self presentViewController:lv animated:YES completion:nil];
 }
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
