@@ -2,6 +2,7 @@
 #import "GMApp.h"
 #import "GMPlayer.h"
 #import "GMTrack.h"
+#import "GMHomeViewController.h"
 #import "GMLibraryViewController.h"
 #import "GMSearchViewController.h"
 #import "GMNowPlayingViewController.h"
@@ -39,7 +40,7 @@
     GMLibraryViewController *library = [[GMLibraryViewController alloc] init];
 
     self.viewControllers = @[
-        [self nav:[self placeholder:@"Home" note:@"Home — recents & mixes"] title:@"Home"],
+        [self nav:[[GMHomeViewController alloc] init] title:@"Home"],
         [self nav:library title:@"Library"],
         [self nav:[self placeholder:@"Radio" note:@"Radio — stations"] title:@"Radio"],
         [self nav:[[GMSearchViewController alloc] init] title:@"Search"],

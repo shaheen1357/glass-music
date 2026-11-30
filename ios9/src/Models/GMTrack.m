@@ -44,6 +44,42 @@ static NSString *GMNorm(NSString *s) {
     return out;
 }
 
+- (NSDictionary *)dictionaryRepresentation {
+    NSMutableDictionary *d = [NSMutableDictionary dictionary];
+    d[@"id"] = self.trackId ?: @"";
+    d[@"title"] = self.title ?: @"";
+    d[@"artist"] = self.artist ?: @"";
+    d[@"album"] = self.album ?: @"";
+    if (self.albumArtist) d[@"albumArtist"] = self.albumArtist;
+    d[@"track"] = @(self.trackNumber);
+    d[@"disc"] = @(self.discNumber);
+    d[@"duration"] = @(self.duration);
+    if (self.genre) d[@"genre"] = self.genre;
+    if (self.sourcePath) d[@"sourcePath"] = self.sourcePath;
+    if (self.coverArtId) d[@"coverArt"] = self.coverArtId;
+    if (self.url) d[@"url"] = self.url.absoluteString;
+    return d;
+}
+
++ (instancetype)fromDictionary:(NSDictionary *)d {
+    if (![d isKindOfClass:[NSDictionary class]]) return nil;
+    GMTrack *t = [[GMTrack alloc] init];
+    t.trackId = GMStr(d[@"id"], @"");
+    t.title = GMStr(d[@"title"], @"Unknown");
+    t.artist = GMStr(d[@"artist"], @"Unknown Artist");
+    t.album = GMStr(d[@"album"], @"Unknown Album");
+    id aa = d[@"albumArtist"]; t.albumArtist = [aa isKindOfClass:[NSString class]] ? aa : nil;
+    t.trackNumber = GMInt(d[@"track"]);
+    t.discNumber = GMInt(d[@"disc"]);
+    t.duration = (NSTimeInterval)GMInt(d[@"duration"]);
+    id g = d[@"genre"]; t.genre = [g isKindOfClass:[NSString class]] ? g : nil;
+    id sp = d[@"sourcePath"]; t.sourcePath = [sp isKindOfClass:[NSString class]] ? sp : nil;
+    id ca = d[@"coverArt"]; t.coverArtId = [ca isKindOfClass:[NSString class]] ? ca : nil;
+    id u = d[@"url"]; if ([u isKindOfClass:[NSString class]]) t.url = [NSURL URLWithString:u];
+    t.dateAdded = [NSDate date];
+    return t;
+}
+
 - (BOOL)isRemote { return [GMSubsonicID isRemote:self.trackId]; }
 
 - (NSString *)contentKey {

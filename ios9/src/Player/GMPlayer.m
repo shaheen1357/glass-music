@@ -2,6 +2,7 @@
 #import "GMTrack.h"
 #import "GMSubsonicID.h"
 #import "GMSubsonicClient.h"
+#import "GMCache.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 
@@ -51,12 +52,14 @@ NSString *const GMPlayerDidChange = @"GMPlayerDidChange";
 - (void)startCurrent {
     GMTrack *t = self.currentTrack;
     if (!t) return;
-    NSURL *url = nil;
-    if (t.isRemote && self.client) {
-        url = [self.client streamURLForId:[GMSubsonicID serverIDFor:t.trackId]
-                               maxBitRate:self.streamKbps format:@"mp3"];
-    } else if (t.url) {
-        url = t.url;
+    NSURL *url = [[GMCache shared] localURLForTrack:t];   // downloaded copy plays offline
+    if (!url) {
+        if (t.isRemote && self.client) {
+            url = [self.client streamURLForId:[GMSubsonicID serverIDFor:t.trackId]
+                                   maxBitRate:self.streamKbps format:@"mp3"];
+        } else if (t.url) {
+            url = t.url;
+        }
     }
     if (!url) return;
 

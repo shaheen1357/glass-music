@@ -4,6 +4,8 @@
 #import "GMTrack.h"
 #import "GMSubsonicID.h"
 #import "GMSubsonicClient.h"
+#import "GMCache.h"
+#import "GMPlaylistStore.h"
 
 static NSString *GMFmtTime(NSTimeInterval s) {
     if (!(s > 0) || s != s) s = 0;
@@ -16,6 +18,7 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     UILabel *_title, *_artist, *_elapsed, *_remain;
     UISlider *_scrubber;
     UIButton *_prev, *_playBtn, *_next, *_shuffleBtn, *_repeatBtn;
+    UIButton *_likeBtn, *_dlBtn;
     BOOL _scrubbing;
     NSString *_artKey;
     UIColor *_accent;
@@ -62,8 +65,14 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     _repeatBtn  = [self control:@"🔁" size:22 action:@selector(repeatCycle)];
     for (UIButton *b in @[_prev, _playBtn, _next, _shuffleBtn, _repeatBtn]) [self.view addSubview:b];
 
+    _likeBtn = [self control:@"♡" size:26 action:@selector(toggleLike)];
+    _dlBtn   = [self control:@"⬇" size:24 action:@selector(download)];
+    [self.view addSubview:_likeBtn]; [self.view addSubview:_dlBtn];
+
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(update)
         name:GMPlayerDidChange object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(update)
+        name:GMDownloadsChanged object:nil];
     [self update];
     [self loadArt];
 }
@@ -87,6 +96,8 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     [super viewDidLayoutSubviews];
     CGFloat W = self.view.bounds.size.width, H = self.view.bounds.size.height;
     _close.frame = CGRectMake(8, 22, 54, 44);
+    _dlBtn.frame = CGRectMake(W - 54, 22, 46, 44);
+    _likeBtn.frame = CGRectMake(W - 102, 22, 46, 44);
     CGFloat side = MIN(W - 64, H * 0.42);
     _art.frame = CGRectMake((W - side) / 2, 80, side, side);
     CGFloat ty = CGRectGetMaxY(_art.frame) + 26;
@@ -109,6 +120,12 @@ static NSString *GMFmtTime(NSTimeInterval s) {
     GMTrack *t = p.currentTrack;
     _title.text = t.title ?: @"Not playing";
     _artist.text = t.artist ?: @"";
+    BOOL liked = [[GMApp shared].playlists isLiked:t];
+    [_likeBtn setTitle:(liked ? @"♥" : @"♡") forState:UIControlStateNormal];
+    _likeBtn.alpha = t ? 1 : 0.3;
+    BOOL dl = [[GMCache shared] isDownloaded:t], dling = [[GMCache shared] isDownloading:t];
+    [_dlBtn setTitle:(dl ? @"✓" : (dling ? @"…" : @"⬇")) forState:UIControlStateNormal];
+    _dlBtn.alpha = t ? 1 : 0.3;
     [_playBtn setTitle:(p.isPlaying ? @"❚❚" : @"▶") forState:UIControlStateNormal];
     _shuffleBtn.alpha = p.shuffled ? 1.0 : 0.4;
     _repeatBtn.alpha = (p.repeatMode == GMRepeatOff) ? 0.4 : 1.0;
@@ -135,6 +152,21 @@ static NSString *GMFmtTime(NSTimeInterval s) {
         __strong typeof(ws) sself = ws;
         if (img && sself && [sself->_artKey isEqualToString:key]) sself->_art.image = img;
     }];
+}
+
+- (void)toggleLike {
+    GMTrack *t = [GMApp shared].player.currentTrack; if (!t) return;
+    BOOL liked = ![[GMApp shared].playlists isLiked:t];
+    [[GMApp shared].playlists setLiked:liked forTrack:t];
+    if (t.isRemote && [GMApp shared].client)
+        [[GMApp shared].client star:[GMSubsonicID serverIDFor:t.trackId] starred:liked];
+    [self update];
+}
+- (void)download {
+    GMTrack *t = [GMApp shared].player.currentTrack; if (!t) return;
+    if ([[GMCache shared] isDownloaded:t]) [[GMCache shared] removeDownload:t];
+    else [[GMCache shared] downloadTrack:t client:[GMApp shared].client];
+    [self update];
 }
 
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }

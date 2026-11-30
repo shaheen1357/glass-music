@@ -3,6 +3,10 @@
 #import "GMPlayer.h"
 #import "GMTrack.h"
 #import "GMTrackCell.h"
+#import "GMCache.h"
+#import "GMPlaylistStore.h"
+#import "GMSubsonicID.h"
+#import "GMSubsonicClient.h"
 
 @implementation GMTrackListViewController
 
@@ -62,6 +66,29 @@
     [t deselectRowAtIndexPath:ip animated:YES];
     [GMApp shared].player.shuffled = NO;
     [[GMApp shared].player playTracks:_tracks startAt:ip.row];
+}
+
+- (BOOL)tableView:(UITableView *)t canEditRowAtIndexPath:(NSIndexPath *)ip { return YES; }
+
+- (NSArray<UITableViewRowAction *> *)tableView:(UITableView *)t editActionsForRowAtIndexPath:(NSIndexPath *)ip {
+    GMTrack *track = _tracks[ip.row];
+    BOOL dl = [[GMCache shared] isDownloaded:track];
+    UITableViewRowAction *save = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
+        title:(dl ? @"Remove" : @"Save") handler:^(UITableViewRowAction *a, NSIndexPath *p) {
+        if (dl) [[GMCache shared] removeDownload:track];
+        else [[GMCache shared] downloadTrack:track client:[GMApp shared].client];
+        [t setEditing:NO animated:YES];
+    }];
+    BOOL liked = [[GMApp shared].playlists isLiked:track];
+    UITableViewRowAction *like = [UITableViewRowAction rowActionWithStyle:UITableViewRowActionStyleNormal
+        title:(liked ? @"Unlike" : @"Like") handler:^(UITableViewRowAction *a, NSIndexPath *p) {
+        [[GMApp shared].playlists setLiked:!liked forTrack:track];
+        if (track.isRemote && [GMApp shared].client)
+            [[GMApp shared].client star:[GMSubsonicID serverIDFor:track.trackId] starred:!liked];
+        [t setEditing:NO animated:YES];
+    }];
+    like.backgroundColor = [UIColor colorWithRed:0.90 green:0.30 blue:0.42 alpha:1];
+    return @[save, like];
 }
 
 @end

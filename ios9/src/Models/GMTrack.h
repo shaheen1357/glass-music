@@ -29,4 +29,8 @@
 + (instancetype)fromSubsonicDict:(NSDictionary *)d;    // one "song"/"child" JSON object
 + (NSArray<GMTrack *> *)fromSubsonicArray:(NSArray *)arr;
 
+// Persistence (for the download index — survives relaunch, works offline).
+- (NSDictionary *)dictionaryRepresentation;
++ (instancetype)fromDictionary:(NSDictionary *)d;
+
 @end
