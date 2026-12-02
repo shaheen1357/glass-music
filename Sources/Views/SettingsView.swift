@@ -235,7 +235,9 @@ struct SettingsView: View {
                 Section("About") {
                     HStack {
                         Text("Version"); Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0")
+                        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–"
+                        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "–"
+                        Text("\(short) (\(build))")
                             .foregroundStyle(.secondary)
                     }
                     Text("Local hi-res player · FLAC, ALAC, AAC, MP3, WAV, AIFF")
