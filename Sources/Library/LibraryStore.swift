@@ -125,7 +125,11 @@ final class LibraryStore: ObservableObject {
             var m = t; m.artworkData = d; return m
         }
         rebuildMerged()
-        if persist { saveRemoteCache(remote) }
+        // Persist the art-MERGED catalog, not the freshly-fetched `remote` (which
+        // carries no artwork). Saving `remote` here blanked the on-disk cache on
+        // every warm sync, so the next cold launch came up all placeholders and had
+        // to re-download every cover over the slow path — artwork "disappearing".
+        if persist { saveRemoteCache(remoteTracks) }
     }
 
     /// Fold a catalog diff in with one rebuild: append the server's new songs and drop
