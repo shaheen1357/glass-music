@@ -142,7 +142,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             header(title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(mixes) { mix in
                         NavigationLink { SongsView(title: mix.title, tracks: mix.tracks) } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -173,7 +173,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             header(title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                         Button { player.play(tracks: tracks, startAt: index) } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -194,7 +194,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             header(title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(albums) { album in
                         NavigationLink { AlbumDetailView(album: album) } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -215,7 +215,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 10) {
             header(title)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 14) {
+                LazyHStack(alignment: .top, spacing: 14) {
                     ForEach(playlists.orderedPlaylists) { pl in
                         NavigationLink { PlaylistDetailView(playlistID: pl.id) } label: {
                             VStack(alignment: .leading, spacing: 6) {

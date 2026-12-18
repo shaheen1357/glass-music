@@ -89,7 +89,10 @@ struct ArtworkView: View {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
-        .task(id: id) {
+        .task(id: "\(id)#\(data?.count ?? 0)") {
+            // Keyed on id + data length: artwork that arrives after first render
+            // (data nil -> present on the same id) re-runs instead of staying a
+            // placeholder, while an unchanged cell never re-decodes.
             // Only work on a cache miss; decode off the main thread so scrolling
             // in new cells doesn't hitch, then cache for instant reuse.
             // On a cache hit, keep our own strong copy in @State. The mini player
@@ -251,6 +254,7 @@ struct TrackRow: View {
     var onPlay: (() -> Void)? = nil
     @Environment(PlayerEngine.self) private var player
     @EnvironmentObject var playlists: PlaylistStore
+    @EnvironmentObject var library: LibraryStore
     @Environment(SubsonicSync.self) private var sync: SubsonicSync?
     @State private var showAdd = false
 
@@ -308,7 +312,7 @@ struct TrackRow: View {
             .buttonStyle(.plain)
         }
         .sheet(isPresented: $showAdd) {
-            AddToPlaylistView(track: track).environmentObject(playlists)
+            AddToPlaylistView(track: track).environmentObject(playlists).environmentObject(library)
         }
         .alert("You're Offline", isPresented: $showOffline) {
             Button("OK", role: .cancel) {}

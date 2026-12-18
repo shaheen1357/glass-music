@@ -41,7 +41,7 @@ struct ArtistDetailView: View {
             if albums.count > 1 {
                 Section("Albums") {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
+                        LazyHStack(alignment: .top, spacing: 14) {
                             ForEach(albums) { album in
                                 NavigationLink { AlbumDetailView(album: album) } label: {
                                     VStack(alignment: .leading, spacing: 6) {

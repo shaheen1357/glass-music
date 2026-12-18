@@ -71,16 +71,25 @@ struct MiniPlayerView: View {
                     if g.translation.width < 0 { player.next() } else { player.previous() }
                 }
             )
-            .overlay(alignment: .bottom) {
-                GeometryReader { geo in
-                    let frac = player.duration > 0 ? min(1, max(0, player.currentTime / player.duration)) : 0
-                    Capsule().fill(Color.accentColor)
-                        .frame(width: geo.size.width * frac, height: 2)
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                }
-                .allowsHitTesting(false)
-            }
+            .overlay(alignment: .bottom) { MiniProgressBar() }
         }
+    }
+}
+
+// Isolates the mini-player's ~5Hz playhead. The currentTime read lives here, so
+// the strip above — artwork, titles, transport glyphs, the skip gesture — stops
+// rebuilding five times a second (the same fix ProgressScrubber makes for the
+// full player). Only this 2pt line re-evaluates per tick.
+private struct MiniProgressBar: View {
+    @Environment(PlayerEngine.self) private var player
+    var body: some View {
+        GeometryReader { geo in
+            let frac = player.duration > 0 ? min(1, max(0, player.currentTime / player.duration)) : 0
+            Capsule().fill(Color.accentColor)
+                .frame(width: geo.size.width * frac, height: 2)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -187,7 +196,7 @@ struct NowPlayingView: View {
         }
         .sheet(isPresented: $showAdd) {
             if let t = player.currentTrack {
-                AddToPlaylistView(track: t).environmentObject(playlists)
+                AddToPlaylistView(track: t).environmentObject(playlists).environmentObject(library)
             }
         }
         .sheet(isPresented: $showLyrics) {

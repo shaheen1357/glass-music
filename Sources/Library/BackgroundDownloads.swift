@@ -21,6 +21,9 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
     var onProgress: (@MainActor (String, Double) -> Void)?
     /// A task ended: server id, whether the file landed, whether it was cancelled, bytes.
     var onFinished: (@MainActor (String, Bool, Bool, Int64) -> Void)?
+    /// Ids reconnected from a previous launch's tasks, handed back on the main actor once
+    /// the (async) task list arrives — so launch never blocks waiting for it.
+    var onReconnected: (@MainActor (Set<String>) -> Void)?
 
     private var lastReported: [String: Double] = [:]   // touched on the delegate queue only
     /// Ids with a task in the session, kept here (under a lock) rather than asked of
@@ -28,6 +31,7 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
     /// async task list arrived too late at launch: the first sync re-queued everything
     /// and songs were fetched twice.
     private var active: Set<String> = []
+    private var paused = false   // a play-now fetch owns the link; hold newly-enqueued tasks suspended
     private let lock = NSLock()
 
     private lazy var session: URLSession = {
@@ -40,16 +44,18 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
     }()
 
     /// Reconnect to tasks from a previous launch and learn which songs they are.
-    /// Call once at startup. Waits briefly for the list so nothing is queued twice.
+    /// Call once at startup. Non-blocking: the ids come back on the main actor via
+    /// `onReconnected` once the async task list arrives, so launch never stalls on it.
+    /// Double-queueing is still prevented — `enqueue` refuses any id already in `active`,
+    /// and the only re-queue path runs after an async catalog sync, by which point this
+    /// callback has populated `active`.
     func start() {
-        let sem = DispatchSemaphore(value: 0)
         session.getAllTasks { tasks in
             let ids = Set(tasks.filter { $0.state == .running || $0.state == .suspended }
                 .compactMap { Self.parse($0)?.id })
             self.lock.lock(); self.active.formUnion(ids); self.lock.unlock()
-            sem.signal()
+            Task { @MainActor in self.onReconnected?(ids) }
         }
-        _ = sem.wait(timeout: .now() + 2)
     }
 
     /// Server ids with a task queued or running, right now.
@@ -57,8 +63,14 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
 
     /// Hold the queue while a song is being fetched to play, so the song you asked for
     /// gets the whole connection instead of a sixth of it; resume afterwards.
-    func pause() { session.getAllTasks { $0.forEach { $0.suspend() } } }
-    func resume() { session.getAllTasks { $0.forEach { $0.resume() } } }
+    func pause() {
+        lock.lock(); paused = true; lock.unlock()
+        session.getAllTasks { $0.forEach { $0.suspend() } }
+    }
+    func resume() {
+        lock.lock(); paused = false; lock.unlock()
+        session.getAllTasks { $0.forEach { $0.resume() } }
+    }
 
     /// `fileName` is what the download is saved as; `cacheName` is the song's usual
     /// cache file name, linked to it. A converted stream sends no length, so
@@ -68,13 +80,14 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate {
         lock.lock()
         let already = active.contains(id)
         if !already { active.insert(id) }
+        let isPaused = paused
         lock.unlock()
         guard !already else { return }        // one transfer per song, ever
         var r = URLRequest(url: url)
         r.allowsCellularAccess = allowCellular  // false: the task waits for Wi-Fi
         let t = session.downloadTask(with: r)
         t.taskDescription = "\(id)\t\(fileName)\t\(cacheName)\t\(expectedBytes)"
-        t.resume()
+        if !isPaused { t.resume() }           // held while a play-now fetch owns the link; resume() releases it
     }
 
     /// Server ids with a task still queued or running.

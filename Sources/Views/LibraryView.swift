@@ -92,11 +92,34 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var content: some View {
+        Group {
+            switch filter {
+            case .playlists: playlistsContent
+            case .artists: artistsContent
+            case .albums: albumsContent
+            case .songs: songsContent
+            }
+        }
+        .overlay { emptyState }
+    }
+
+    // First launch (no music) and any no-match search both rendered as a silent blank
+    // list, which reads as broken. SearchView already handled this; Library didn't.
+    @ViewBuilder private var emptyState: some View {
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        if searching {
+            if isCurrentTabEmpty { ContentUnavailableView.search(text: query) }
+        } else if library.tracks.isEmpty {
+            EmptyLibraryHint()
+        }
+    }
+
+    private var isCurrentTabEmpty: Bool {
         switch filter {
-        case .playlists: playlistsContent
-        case .artists: artistsContent
-        case .albums: albumsContent
-        case .songs: songsContent
+        case .playlists: return displayedPlaylists.isEmpty
+        case .artists:   return displayedArtists.isEmpty
+        case .albums:    return displayedAlbums.isEmpty
+        case .songs:     return displayedSongs.isEmpty
         }
     }
 
@@ -382,6 +405,7 @@ struct AlbumDetailView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(SubsonicSync.self) private var sync: SubsonicSync?
     @EnvironmentObject var playlists: PlaylistStore
+    @EnvironmentObject var library: LibraryStore
     @State private var addTrack: Track?
 
     var body: some View {
@@ -453,7 +477,7 @@ struct AlbumDetailView: View {
                 }
             }
         }
-        .sheet(item: $addTrack) { AddToPlaylistView(track: $0).environmentObject(playlists) }
+        .sheet(item: $addTrack) { AddToPlaylistView(track: $0).environmentObject(playlists).environmentObject(library) }
     }
 }
 

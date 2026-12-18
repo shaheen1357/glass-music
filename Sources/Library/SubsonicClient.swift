@@ -244,10 +244,22 @@ struct SubsonicClient: Sendable {
     }
 
     // MARK: - Transport
+    /// One reused session, deliberately not `.shared`: ephemeral so the authed URLs and
+    /// their JSON never land in the on-disk URLCache (the fresh per-request salt makes
+    /// caching useless anyway), with a short request timeout so a dead server fails fast
+    /// instead of hanging the sync spinner for the default minute.
+    private static let session: URLSession = {
+        let c = URLSessionConfiguration.ephemeral
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 120
+        return URLSession(configuration: c)
+    }()
+
     private func get<T: Decodable>(_ type: T.Type, _ endpoint: String,
                                    _ items: [URLQueryItem] = []) async throws -> T {
         let u = try url(endpoint, items)
-        let (data, resp) = try await URLSession.shared.data(from: u)
+        let (data, resp) = try await Self.session.data(from: u)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw SubsonicError.http(http.statusCode)
         }
@@ -358,10 +370,36 @@ struct SearchBody: Decodable {
     let status: String?; let error: SubApiError?
     let searchResult3: SubSearchResult?
 }
+/// Decodes each element independently, so one malformed song (a numeric or null id
+/// from an OpenSubsonic server) doesn't throw away the whole 500-song page — and with
+/// it the entire catalog walk.
+struct LossyArray<Element: Decodable>: Decodable {
+    let elements: [Element]
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        var out: [Element] = []
+        while !c.isAtEnd {
+            if let e = try? c.decode(Element.self) { out.append(e) }
+            else { _ = try? c.decode(Skip.self) }   // step over the bad element
+        }
+        elements = out
+    }
+    private struct Skip: Decodable {}
+}
+
 struct SubSearchResult: Decodable {
     var artist: [SubArtist]? = nil
     var album: [SubAlbum]? = nil
     var song: [SubChild]? = nil
+
+    init() {}
+    private enum CodingKeys: String, CodingKey { case artist, album, song }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        artist = try c.decodeIfPresent(LossyArray<SubArtist>.self, forKey: .artist)?.elements
+        album  = try c.decodeIfPresent(LossyArray<SubAlbum>.self,  forKey: .album)?.elements
+        song   = try c.decodeIfPresent(LossyArray<SubChild>.self,  forKey: .song)?.elements
+    }
 }
 
 struct ScanStatusBody: Decodable {
@@ -513,12 +551,17 @@ enum SubsonicID {
     static func serverID(for track: Track) -> String? {
         track.id.hasPrefix(prefix) ? String(track.id.dropFirst(prefix.count)) : nil
     }
+    // ISO8601DateFormatter is costly to build and the catalog walk parses one date per
+    // song, so both formatters are made once and only read after — safe to share.
+    private static let dateWithFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let datePlain = ISO8601DateFormatter()
     static func parseDate(_ s: String?) -> Date {
         guard let s else { return .distantPast }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: s) { return d }
-        return ISO8601DateFormatter().date(from: s) ?? .distantPast
+        return dateWithFraction.date(from: s) ?? datePlain.date(from: s) ?? .distantPast
     }
 }
 
@@ -547,14 +590,17 @@ final class DownloadProgressDelegate: NSObject, URLSessionTaskDelegate {
 }
 
 enum SubsonicCache {
-    static var dir: URL {
+    /// Resolved once per launch. The container path is stable within a process (iOS only
+    /// moves it between launches), so re-resolving the base URL and re-creating the folder
+    /// on every lookup is pure waste — availability() hits this for every visible row.
+    static let dir: URL = {
         let base = (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
                                                  appropriateFor: nil, create: true))
             ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let d = base.appendingPathComponent("StreamCache", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
-    }
+    }()
 
     static func fileURL(id: String, suffix: String) -> URL {
         let safe = id.replacingOccurrences(of: "/", with: "_")
@@ -599,7 +645,8 @@ enum SubsonicCache {
     /// (Caches it may empty when space runs low), and kept out of iCloud backup. The
     /// stream cache holds a link to each at the song's usual path, so everything that
     /// finds a song by that path (player, badges, offline filter) finds the download.
-    static var downloadsDir: URL {
+    /// Resolved once per launch (see `dir`). Created and marked no-backup on first use.
+    static let downloadsDir: URL = {
         let fm = FileManager.default
         let base = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                 appropriateFor: nil, create: true))
@@ -612,7 +659,7 @@ enum SubsonicCache {
             try? d.setResourceValues(v)
         }
         return d
-    }
+    }()
 
     /// Subsonic reports errors (bad login, missing song) as a 200 with a JSON or XML
     /// body. Saved under the song's name that body would "be" the song and never play.
@@ -660,6 +707,27 @@ enum SubsonicCache {
 
     static func isLink(_ url: URL) -> Bool {
         (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil
+    }
+
+    // Keyed by the server id instead of a url. A playlist that can't resolve a song to
+    // a real library track hands out a placeholder with a /pending path, which the
+    // url-based checks above can never match — so the badge read "cloud" on a song that
+    // is in fact downloaded. These glob the folder for "<stem>.*" and are only reached
+    // as a fallback (after the fast url check misses), so normal rows pay nothing.
+    private static func fileExists(stem: String, in folder: URL) -> Bool {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(atPath: folder.path) else { return false }
+        return items.contains { !$0.hasPrefix(".") && ($0 as NSString).deletingPathExtension == stem }
+    }
+    static func isDownloaded(forID id: String) -> Bool { fileExists(stem: stem(id), in: downloadsDir) }
+    static func isCached(forID id: String) -> Bool { fileExists(stem: stem(id), in: dir) }
+
+    /// Every file stem in a folder, as a set — so a caller can snapshot the downloads
+    /// or cache directory once and answer many per-row "is this on disk?" checks as O(1)
+    /// lookups instead of a fresh directory scan each time.
+    static func stems(in folder: URL) -> Set<String> {
+        guard let items = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [] }
+        return Set(items.lazy.filter { !$0.hasPrefix(".") }.map { ($0 as NSString).deletingPathExtension })
     }
 
     /// Point the song's cache path at its download. A plain cached copy already there

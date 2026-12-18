@@ -101,6 +101,7 @@ final class PlayerEngine {
     private var incomingGen = 0                            // completion token for the incoming chain
     private var pendingIncomingFile: AVAudioFile?          // the incoming track, awaiting commit
     private var pendingNext: Track?
+    private var pendingNextIndex: Int?                     // the queue index armed AT transition start
 
     private var originalQueue: [Track] = []
     private var sleepTask: Task<Void, Never>?
@@ -937,6 +938,14 @@ final class PlayerEngine {
             MainActor.assumeIsolated {
                 guard let self, token == self.startToken, t.seconds.isFinite else { return }
                 self.currentTime = self.streamOffset + t.seconds
+                // Cache-on-play: once you've heard (nearly) the whole song, cache it.
+                // The whole-file-buffered trigger misses most full listens — AVPlayer
+                // discards played audio and rarely holds the entire file at once.
+                if !self.streamCacheFilled, !track.isRadio, self.duration > 0,
+                   self.currentTime >= self.duration - 2 {
+                    self.streamCacheFilled = true
+                    self.fillCache?(track)
+                }
             }
         }
         streamEndObserver = NotificationCenter.default.addObserver(
@@ -1120,6 +1129,7 @@ final class PlayerEngine {
         incomingGen = gen
         pendingIncomingFile = incoming
         pendingNext = next
+        pendingNextIndex = upcomingIndex()                 // lock the target index now, before the queue can change
         idleNode.scheduleSegment(
             incoming, startingFrame: 0, frameCount: AVAudioFrameCount(incoming.length),
             at: nil, completionCallbackType: .dataPlayedBack
@@ -1189,7 +1199,11 @@ final class PlayerEngine {
         idleNode.volume = 1                // (idleNode is now the outgoing chain) tidy
         scheduleGeneration = incomingGen   // its completion now governs the next end
 
-        if let i = upcomingIndex() { currentIndex = i }
+        // Use the index locked when the transition was armed, not a fresh upcomingIndex():
+        // a queue edit mid-transition (e.g. Add to Queue during a crossfade) would otherwise
+        // leave currentIndex pointing at the wrong song while audioFile is `next`.
+        if let i = pendingNextIndex, i < queue.count { currentIndex = i }
+        else if let i = upcomingIndex() { currentIndex = i }
         audioFile = incomingFile
         currentFormat = incomingFile.processingFormat
         sampleRate = incomingFile.processingFormat.sampleRate
@@ -1205,6 +1219,7 @@ final class PlayerEngine {
         fadeTask = nil
         pendingIncomingFile = nil
         pendingNext = nil
+        pendingNextIndex = nil
         isSuspended = false
         needsReschedule = false
         onPlay?(next)
@@ -1221,6 +1236,7 @@ final class PlayerEngine {
         isTransitioning = false
         pendingIncomingFile = nil
         pendingNext = nil
+        pendingNextIndex = nil
         idleNode.stop()
         idleNode.volume = 1
         playerNode.volume = 1
@@ -1336,6 +1352,7 @@ final class PlayerEngine {
 
     // MARK: - Queue editing
     func addToQueue(_ track: Track) {
+        abortTransition()   // re-arm after the edit, so an added song can become the next one
         if queue.isEmpty { play(tracks: [track], startAt: 0) }
         else { queue.append(track); updateNowPlayingInfo() }
     }
@@ -1689,6 +1706,7 @@ enum FormatTag {
         guard duration > 0,
               let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return name }
         let kbps = Double(size) * 8 / duration / 1000
+        guard kbps > 0 else { return name }                 // empty/unreadable file → no bitrate, not "MP3 0"
         if ext == "m4a", kbps > 500 { return "ALAC" }       // lossless in an .m4a
         let steps = [320, 256, 192, 160, 128, 96, 64]
         let snapped = steps.min { abs(Double($0) - kbps) < abs(Double($1) - kbps) } ?? Int(kbps)

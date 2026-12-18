@@ -37,12 +37,21 @@ final class LibraryStore: ObservableObject {
     /// losing signal — hides every song that isn't on the device, everywhere.
     var effectiveOffline: Bool { offlineOnly || !isOnline }
 
+    /// True on a metered path (cellular or otherwise expensive), so automatic network
+    /// work can respect the "mobile data" setting. Read by SubsonicSync — one path
+    /// monitor now serves the whole app instead of each store running its own.
+    @Published private(set) var isCellular = false
+
     private let pathMonitor = NWPathMonitor()
 
     init() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
-            Task { @MainActor in self?.isOnline = online }
+            let cellular = path.isExpensive || path.usesInterfaceType(.cellular)
+            Task { @MainActor in
+                self?.isOnline = online
+                self?.isCellular = cellular
+            }
         }
         pathMonitor.start(queue: DispatchQueue(label: "glass.library.netmon"))
     }
@@ -505,7 +514,7 @@ final class LibraryStore: ObservableObject {
         albums.first { $0.tracks.contains { $0.id == track.id } }
     }
     func artist(for track: Track) -> ArtistGroup? {
-        artists.first { $0.name == track.artist }
+        artists.first { $0.name == (track.albumArtist ?? track.artist) }
     }
 
     private func rebuildCollections() {
@@ -529,7 +538,10 @@ final class LibraryStore: ObservableObject {
         }
         .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
 
-        let byArtist = Dictionary(grouping: tracks) { $0.artist }
+        // Group by album artist (falling back to the track artist) so a track
+        // credited "Tame Impala, Kevin Parker" lands under Tame Impala instead of
+        // spawning a second artist — same key the album grouping above uses.
+        let byArtist = Dictionary(grouping: tracks) { $0.albumArtist ?? $0.artist }
         artists = byArtist.map { name, group in
             ArtistGroup(
                 id: name,

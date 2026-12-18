@@ -18,7 +18,7 @@ final class AppServices {
     let radio: RadioStore
 
     private init() {
-        sync = SubsonicSync(store: subsonic, library: library, playlists: playlists)
+        sync = SubsonicSync(store: subsonic, library: library, playlists: playlists, stats: stats)
         radio = RadioStore(store: subsonic)
     }
 

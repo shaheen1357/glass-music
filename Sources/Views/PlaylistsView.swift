@@ -260,7 +260,10 @@ struct PlaylistDetailView: View {
     }
 
     private var suggestions: [Track] {
-        guard playlist?.kind != .podcasts else { return [] }
+        // "Add more songs" affordance — pointless while the user is filtering, and it
+        // scans the whole library twice, so skip it entirely during a search.
+        guard playlist?.kind != .podcasts,
+              query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let existing = Set(playlist?.trackIDs ?? [])
         if storedTracks.isEmpty {
             return Array(library.tracks.sorted { $0.dateAdded > $1.dateAdded }.prefix(10))
@@ -439,9 +442,9 @@ struct PlaylistDetailView: View {
     // shuffle + big play on the right. Icon-only so it fits the 12 mini.
     private var controlRow: some View {
         HStack(spacing: 22) {
-            iconButton("plus") { showAddSongs = true }
+            iconButton("plus", label: "Add Songs") { showAddSongs = true }
             if playlist?.kind == .user {
-                iconButton("pencil") { showEditDetails = true }
+                iconButton("pencil", label: "Edit Details") { showEditDetails = true }
             }
             Menu {
                 Picker("Sort By", selection: $sortMode) {
@@ -451,6 +454,7 @@ struct PlaylistDetailView: View {
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.title3).foregroundStyle(.primary)
             }
+            .accessibilityLabel("Sort")
             CollectionDownloadButton(ruleKey: SubsonicSync.ruleKey(playlistID: playlistID), tracks: storedTracks)
             Spacer(minLength: 8)
             Button {
@@ -467,6 +471,7 @@ struct PlaylistDetailView: View {
                 } label: { Label("Smart Shuffle", systemImage: "sparkles") }
             }
             .disabled(displayedTracks.isEmpty)
+            .accessibilityLabel("Shuffle")
             Button {
                 stats.recordPlaylistInteraction(playlistID)
                 player.playInOrder(displayedTracks)
@@ -476,15 +481,17 @@ struct PlaylistDetailView: View {
                     .background(Color.accentColor.opacity(displayedTracks.isEmpty ? 0.4 : 1.0), in: Circle())
             }
             .disabled(displayedTracks.isEmpty)
+            .accessibilityLabel("Play")
         }
         .padding(.top, 4)
     }
 
-    private func iconButton(_ icon: String, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.title3).foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
@@ -543,42 +550,64 @@ struct AddSongsView: View {
 }
 
 // MARK: - Add one track to a chosen playlist (from context menu)
+// Spotify-style sheet: cover art, a search field, a New Playlist tile, song counts,
+// and a trailing check that fills as you tap. Stays open so you can add to several at
+// once; swipe down or Done to close. Tapping a playlist you're already in removes it.
 struct AddToPlaylistView: View {
     let track: Track
     @EnvironmentObject var playlists: PlaylistStore
+    @EnvironmentObject var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var showNew = false
+    @State private var query = ""
+    @State private var addPulse = 0
 
-    private var targets: [Playlist] { playlists.playlists.filter { $0.kind != .podcasts } }
+    private var targets: [Playlist] {
+        let mine = playlists.orderedPlaylists.filter { $0.kind == .user }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? mine : mine.filter { $0.name.localizedCaseInsensitiveContains(q) }
+    }
+    private func isIn(_ p: Playlist) -> Bool { p.trackIDs.contains(track.id) }
 
     var body: some View {
         NavigationStack {
-            List {
-                Button { showNew = true } label: {
-                    Label("New Playlist", systemImage: "plus").foregroundStyle(Color.accentColor)
-                }
-                ForEach(targets) { playlist in
-                    Button {
-                        playlists.add(track, to: playlist.id)
-                        dismiss()
-                    } label: {
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    Button { showNew = true } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: playlist.systemIcon).foregroundStyle(Color.accentColor).frame(width: 26)
-                            Text(playlist.name).foregroundStyle(.primary)
-                            Spacer()
-                            if playlist.trackIDs.contains(track.id) {
-                                Image(systemName: "checkmark").foregroundStyle(.secondary)
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.ultraThinMaterial)
+                                Image(systemName: "plus").font(.title2.weight(.semibold)).foregroundStyle(Color.accentColor)
                             }
+                            .frame(width: 56, height: 56)
+                            Text("New Playlist").font(.headline)
+                            Spacer()
                         }
+                        .padding(.horizontal).padding(.vertical, 8)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+
+                    ForEach(targets) { p in
+                        Button { toggle(p) } label: { row(p) }.buttonStyle(.plain)
+                    }
+
+                    if targets.isEmpty {
+                        Text(query.isEmpty ? "No playlists yet — make one." : "No playlist matches “\(query)”.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).padding(.top, 50)
+                    }
                 }
+                .padding(.top, 4)
             }
-            .listStyle(.plain)
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } } }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a playlist")
+            .sensoryFeedback(.increase, trigger: addPulse)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) }
+            }
             .sheet(isPresented: $showNew) {
                 NewPlaylistSheet { name in
                     let created = playlists.createPlaylist(name: name)
@@ -586,6 +615,36 @@ struct AddToPlaylistView: View {
                     dismiss()
                 }
             }
+        }
+    }
+
+    private func row(_ p: Playlist) -> some View {
+        let count = p.trackIDs.count
+        let inside = isIn(p)
+        return HStack(spacing: 12) {
+            PlaylistCover(tracks: playlists.tracks(for: p, in: library), kind: p.kind, coverData: p.coverImageData)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.name).font(.body).foregroundStyle(.primary).lineLimit(1)
+                Text(count == 1 ? "1 song" : "\(count) songs").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Image(systemName: inside ? "checkmark.circle.fill" : "plus.circle")
+                .font(.title2)
+                .foregroundStyle(inside ? Color.accentColor : .secondary)
+                .animation(.snappy(duration: 0.2), value: inside)
+        }
+        .padding(.horizontal).padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+
+    private func toggle(_ p: Playlist) {
+        if isIn(p) {
+            playlists.removeTrack(id: track.id, from: p.id)
+        } else {
+            playlists.add(track, to: p.id)
+            addPulse += 1
         }
     }
 }

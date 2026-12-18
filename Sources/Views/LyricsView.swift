@@ -10,20 +10,6 @@ struct LyricsView: View {
     @State private var synced: [LyricLine] = []
     @State private var plain: String?
     @State private var loading = true
-    @State private var userScrolling = false
-    @State private var resumeTask: Task<Void, Never>?
-
-    // Last line whose timestamp has passed (binary search — cheap per tick).
-    private var activeIndex: Int? {
-        guard !synced.isEmpty else { return nil }
-        let t = player.currentTime
-        var lo = 0, hi = synced.count - 1, ans: Int? = nil
-        while lo <= hi {
-            let mid = (lo + hi) / 2
-            if synced[mid].time <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
-        }
-        return ans
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,7 +58,7 @@ struct LyricsView: View {
         if loading {
             Spacer(); ProgressView().tint(.white); Spacer()
         } else if !synced.isEmpty {
-            karaoke
+            KaraokeScroll(lines: synced)
         } else if let plain {
             ScrollView {
                 Text(plain)
@@ -95,12 +81,43 @@ struct LyricsView: View {
         }
     }
 
-    // MARK: - Karaoke
-    private var karaoke: some View {
+    private func load() async {
+        loading = true
+        switch await LyricsLoader.resolve(for: track) {
+        case .synced(let lines): synced = lines; plain = nil
+        case .plain(let text): synced = []; plain = text
+        case .none: synced = []; plain = nil
+        }
+        loading = false
+    }
+}
+
+/// The synced-lyric list, split out so the ~5Hz `currentTime` read lives here and the
+/// backdrop + top bar above it stop re-rendering on every playback tick. The list itself
+/// must re-render each tick (it restyles the active line) — that part is the point.
+private struct KaraokeScroll: View {
+    let lines: [LyricLine]
+    @Environment(PlayerEngine.self) private var player
+    @State private var userScrolling = false
+    @State private var resumeTask: Task<Void, Never>?
+
+    // Last line whose timestamp has passed (binary search — cheap per tick).
+    private var activeIndex: Int? {
+        guard !lines.isEmpty else { return nil }
+        let t = player.currentTime
+        var lo = 0, hi = lines.count - 1, ans: Int? = nil
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if lines[mid].time <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return ans
+    }
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 20) {
-                    ForEach(Array(synced.enumerated()), id: \.element.id) { i, line in
+                    ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
                         Text(line.text.isEmpty ? "♪" : line.text)
                             .font(.system(size: 27, weight: i == activeIndex ? .bold : .semibold, design: .rounded))
                             .foregroundStyle(.white)
@@ -149,15 +166,5 @@ struct LyricsView: View {
             .init(color: .black, location: 0.88),
             .init(color: .clear, location: 1)
         ], startPoint: .top, endPoint: .bottom)
-    }
-
-    private func load() async {
-        loading = true
-        switch await LyricsLoader.resolve(for: track) {
-        case .synced(let lines): synced = lines; plain = nil
-        case .plain(let text): synced = []; plain = text
-        case .none: synced = []; plain = nil
-        }
-        loading = false
     }
 }

@@ -14,6 +14,7 @@ final class SubsonicSync {
     let store: SubsonicStore
     private unowned let library: LibraryStore
     private unowned let playlists: PlaylistStore
+    private unowned let stats: PlayStatsStore
 
     private(set) var state: State = .idle
     private(set) var lastSynced: Date?
@@ -85,7 +86,6 @@ final class SubsonicSync {
     private let pinnedKey = "subsonic.pinned"
 
     // Cellular / data controls.
-    private let net = NetworkMonitor()
     var useMobileData = UserDefaults.standard.bool(forKey: "subsonic.useMobileData")
     private(set) var dataUsedBytes = UserDefaults.standard.integer(forKey: "subsonic.dataUsed")
     private let cacheCapBytes = 2 * 1024 * 1024 * 1024   // 2 GB auto-cache ceiling (pinned exempt)
@@ -99,10 +99,11 @@ final class SubsonicSync {
         set { UserDefaults.standard.set(newValue, forKey: "library.provisioned") }
     }
 
-    init(store: SubsonicStore, library: LibraryStore, playlists: PlaylistStore) {
+    init(store: SubsonicStore, library: LibraryStore, playlists: PlaylistStore, stats: PlayStatsStore) {
         self.store = store
         self.library = library
         self.playlists = playlists
+        self.stats = stats
         let d = UserDefaults.standard
         manualIDs = Set(d.stringArray(forKey: pinnedKey) ?? [])
         downloadRules = Set(d.stringArray(forKey: "downloads.rules") ?? [])
@@ -176,7 +177,7 @@ final class SubsonicSync {
     /// from re-syncing the whole library every time.
     func autoSyncIfAllowed() async {
         guard !syncInFlight, let client = store.client, !library.effectiveOffline else { return }
-        if net.isCellular && !useMobileData { return }
+        if library.isCellular && !useMobileData { return }
         syncInFlight = true
         defer { syncInFlight = false }
         // Run the actual sync in an UNSTRUCTURED Task (not a child of the caller), so the
@@ -222,7 +223,7 @@ final class SubsonicSync {
     /// forget, called on backgrounding so an edit is mirrored promptly.
     func pushIfChanged() {
         guard store.isConfigured, !library.effectiveOffline, repairDone else { return }
-        if net.isCellular && !useMobileData { return }
+        if library.isCellular && !useMobileData { return }
         guard playlistSignature() != lastPushedSignature else { return }
         Task { await pushPlaylists(); lastPushedSignature = playlistSignature() }
     }
@@ -630,17 +631,35 @@ final class SubsonicSync {
     // stays downloaded: songs added later download, songs removed are deleted unless
     // another download still wants them. What IS on the phone is read from disk.
 
+    // Snapshots of the downloads/cache directory filenames, rebuilt only when
+    // cacheVersion changes. Lets availability() answer the id-keyed fallback from a set
+    // instead of scanning both folders for every row on every scroll. ObservationIgnored
+    // so filling them inside the observed availability() read doesn't churn the UI.
+    @ObservationIgnored private var dlStems: Set<String> = []
+    @ObservationIgnored private var cacheStems: Set<String> = []
+    @ObservationIgnored private var stemsVersion = -1
+    private func refreshStemsIfNeeded() {
+        guard stemsVersion != cacheVersion else { return }
+        dlStems = SubsonicCache.stems(in: SubsonicCache.downloadsDir)
+        cacheStems = SubsonicCache.stems(in: SubsonicCache.dir)
+        stemsVersion = cacheVersion
+    }
+
     func availability(_ track: Track) -> Availability {
         if !SubsonicID.isRemote(track) { return .local }
         _ = cacheVersion
         guard let sid = SubsonicID.serverID(for: track) else { return .streams }
         let cacheURL = SubsonicCache.currentURL(for: track.url)
-        if SubsonicCache.isDownloaded(cacheURL) { return .downloaded }
+        refreshStemsIfNeeded()
+        let stem = SubsonicCache.stem(sid)
+        // Prefer the fast url-keyed check; fall back to the server id (via the snapshot)
+        // for playlist placeholders whose url can't match the cache (a /pending path).
+        if SubsonicCache.isDownloaded(cacheURL) || dlStems.contains(stem) { return .downloaded }
         if pinnedIDs.contains(sid) {
             if failedIDs.contains(sid) { return .failed }
             if queuedIDs.contains(sid) { return isWaitingForWiFi(sid) ? .waiting : .downloading }
         }
-        return SubsonicCache.cachedFile(for: cacheURL) != nil ? .cached : .streams
+        return (SubsonicCache.cachedFile(for: cacheURL) != nil || cacheStems.contains(stem)) ? .cached : .streams
     }
 
     /// Fraction downloaded so far for a song being downloaded for offline, else nil.
@@ -649,10 +668,10 @@ final class SubsonicSync {
         return fetchProgress[sid] ?? 0
     }
 
-    var isOnCellular: Bool { net.isCellular }
+    var isOnCellular: Bool { library.isCellular }
 
     private func isWaitingForWiFi(_ sid: String) -> Bool {
-        net.isCellular && !downloadOnMobileData && !cellularAllowedIDs.contains(sid)
+        library.isCellular && !downloadOnMobileData && !cellularAllowedIDs.contains(sid)
     }
 
     // Single songs (a song's ••• menu)
@@ -890,6 +909,11 @@ final class SubsonicSync {
         bg.onFinished = { [weak self] sid, landed, cancelled, bytes in
             self?.downloadFinished(sid, landed: landed, cancelled: cancelled, bytes: bytes)
         }
+        bg.onReconnected = { [weak self] ids in
+            guard let self else { return }
+            self.queuedIDs.formUnion(ids)    // reconnected tasks, learned once the async list lands
+            self.cacheVersion &+= 1          // refresh their badges
+        }
         bg.start()
 
         let fm = FileManager.default
@@ -905,7 +929,6 @@ final class SubsonicSync {
         if let files = try? fm.contentsOfDirectory(at: SubsonicCache.downloadsDir, includingPropertiesForKeys: nil) {
             for f in files { SubsonicCache.link(SubsonicCache.dir.appendingPathComponent(f.lastPathComponent)) }
         }
-        queuedIDs.formUnion(bg.activeIDsNow)   // known now, before any sync can re-queue
     }
 
     private func saveDownloadState() {
@@ -954,9 +977,9 @@ final class SubsonicSync {
     /// Keep a copy of a song once it has streamed, at the streaming quality, so the
     /// next play is instant, works offline and gets the full engine. It's a second
     /// fetch of the song (AVPlayer's own bytes can't be kept), so on mobile data only
-    /// when Sync on Mobile Data is on. Kept in the play cache (2 GB, oldest out first).
+    /// when Sync on Mobile Data is on. Kept in the play cache (2 GB, least-played out first).
     func fillCacheIfAllowed(_ track: Track) {
-        guard !net.isCellular || useMobileData else { return }
+        guard !library.isCellular || useMobileData else { return }
         guard let rate = streamQuality.bitRate else {
             Task { _ = await ensureLocal(track) }    // Original: the whole file
             return
@@ -1055,11 +1078,20 @@ final class SubsonicSync {
             playbackFetches -= 1
             if playbackFetches == 0 { BackgroundDownloads.shared.resume() }
         }
-        let suffix = track.url.pathExtension.isEmpty ? "mp3" : track.url.pathExtension
+        // Cache at the quality this copy will be kept at. A pinned song is headed for the
+        // downloads folder, so honour Download Quality; everything else lives in the play
+        // cache, so honour Streaming Quality. At 320/192 that's an MP3 transcode saved as
+        // .mp3 (its real type). Before this, play and prefetch always pulled the full
+        // original — so a 320 listener's cache filled with FLACs that read "FLAC", because
+        // prefetch (upcomingTrack) comes through here, not through the quality-aware stream.
+        let quality = pinnedIDs.contains(sid) ? downloadQuality : streamQuality
+        let rate = quality.bitRate
+        let suffix = rate != nil ? "mp3" : (track.url.pathExtension.isEmpty ? "mp3" : track.url.pathExtension)
         fetchingIDs.insert(sid)
         fetchProgress[sid] = 0
         let task = Task<URL?, Never> {
-            try? await SubsonicCache.ensureCached(id: sid, suffix: suffix, using: client) { [weak self] f in
+            try? await SubsonicCache.ensureCached(id: sid, suffix: suffix, using: client,
+                                                  maxBitRate: rate, format: rate != nil ? "mp3" : nil) { [weak self] f in
                 Task { @MainActor in
                     guard let self, self.fetchingIDs.contains(sid) else { return }
                     self.fetchProgress[sid] = f
@@ -1079,6 +1111,12 @@ final class SubsonicSync {
             } else {
                 trimCache()
             }
+        } else if pinnedIDs.contains(sid) {
+            // Playing it pulled this song off the download queue above; if that fetch
+            // failed, mark it failed — same as a background failure — so the ring offers
+            // a retry instead of it silently dropping out until the next reconcile.
+            failedIDs.insert(sid)
+            saveDownloadState()
         }
         cacheVersion &+= 1
         // Promoted into the downloads folder: hand the player the file, not the link.
@@ -1086,7 +1124,7 @@ final class SubsonicSync {
         return url
     }
 
-    /// Keep the play cache under its 2 GB ceiling by evicting its oldest files.
+    /// Keep the play cache under its 2 GB ceiling by evicting its least-played files.
     /// Downloads neither count toward the ceiling nor get evicted: they used to be
     /// counted, so once downloads passed 2 GB every cached song was thrown out.
     private func trimCache() {
@@ -1094,19 +1132,24 @@ final class SubsonicSync {
         guard let items = try? fm.contentsOfDirectory(
             at: SubsonicCache.dir,
             includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]) else { return }
-        let cached = items.filter { !SubsonicCache.isLink($0) }    // links point at downloads
-        var total = cached.reduce(0) { $0 + Int(((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? 0) }
+        let playsByStem: [String: Int] = stats.playCounts.reduce(into: [:]) { acc, kv in
+            guard kv.key.hasPrefix(SubsonicID.prefix) else { return }
+            acc[SubsonicCache.stem(String(kv.key.dropFirst(SubsonicID.prefix.count)))] = kv.value
+        }
+        // Read each file's size + mtime ONCE into a tuple, not per sort comparison.
+        let entries = items.filter { !SubsonicCache.isLink($0) }.map { url -> (url: URL, size: Int, plays: Int, modified: Date) in
+            let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            return (url, v?.fileSize ?? 0, playsByStem[url.deletingPathExtension().lastPathComponent] ?? 0,
+                    v?.contentModificationDate ?? .distantPast)
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
         guard total > cacheCapBytes else { return }
-        let evictable = cached
-            .sorted {
-                let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                return a < b
-            }
-        for f in evictable where total > cacheCapBytes {
-            let size = Int(((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize) ?? 0)
-            try? fm.removeItem(at: f)
-            total -= size
+        // Evict the least-played first (by your own plays), oldest breaking ties — so the
+        // songs you keep returning to survive and one-time listens go first.
+        let evictable = entries.sorted { $0.plays != $1.plays ? $0.plays < $1.plays : $0.modified < $1.modified }
+        for e in evictable where total > cacheCapBytes {
+            try? fm.removeItem(at: e.url)
+            total -= e.size
         }
         cacheVersion &+= 1
     }

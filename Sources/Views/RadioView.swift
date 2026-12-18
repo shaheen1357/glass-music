@@ -14,7 +14,7 @@ struct RadioView: View {
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
 
     private struct Card: Identifiable {
-        let id = UUID()
+        var id: String { title }   // stable: `cards` is computed, so a UUID would churn every render
         let title: String
         let icon: String
         let colors: [Color]
